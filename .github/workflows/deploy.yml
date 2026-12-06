@@ -1,0 +1,59 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Test
+    runs-on: ubuntu-latest      # 不要改成 self-hosted：PR 的程式碼不能在家用主機上跑
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Node syntax check
+        run: |
+          node --check server.mjs
+          node --check game.mjs
+          node --check party.mjs
+          node --check qr.mjs
+          node --check public/app.mjs
+          node --check public/games.mjs
+
+      - name: Test
+        run: npm test
+
+  deploy:
+    name: Deploy to home server
+    needs: verify
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: self-hosted
+    concurrency:
+      group: deploy-christmas-exchange
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+
+      # 在主機上 build、替換容器、等 healthy，失敗自動退回上一版
+      # https://github.com/britadtw/deploy-workflows
+      - uses: britadtw/deploy-workflows/docker-deploy@v1
+        with:
+          name: christmas-exchange
+          # 3510=game-life, 3511=useful-tool, 3512=brad-flight, 3513=purrfect-memoir
+          host_port: '3514'
+          app_port: '3225'
+          # nginx 透過 main_network 連 christmas-exchange:3225
+          network: main_network
+          volumes: |
+            christmas-exchange-data:/app/data
+          telegram_bot_token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          telegram_chat_id: ${{ secrets.TELEGRAM_CHAT_ID }}

@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#133d35">
+  <title>禮物俱樂部 · 聖誕交換禮物派對遊戲</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.mjs"></script>
+</head>
+<body>
+  <div class="snowfield" aria-hidden="true">
+    <span>❄</span><span>✦</span><span>❅</span><span>✧</span><span>❄</span><span>⋆</span><span>❅</span><span>✦</span>
+  </div>
+  <canvas id="confetti" aria-hidden="true"></canvas>
+  <div id="toast" class="toast" role="alert" aria-live="assertive" hidden></div>
+
+  <header>
+    <a class="brand" href="/" aria-label="禮物俱樂部首頁">
+      <span class="brand-badge" aria-hidden="true">🎄</span>
+      <span>禮物俱樂部</span>
+    </a>
+    <div class="header-tools">
+      <button type="button" id="soundToggle" class="pill-btn" aria-label="切換遊戲音效">🔊 音效</button>
+      <span class="credit">PARTY EDITION</span>
+    </div>
+  </header>
+
+  <main>
+    <section id="welcome">
+      <div class="hero">
+        <div class="hero-copy">
+          <div class="hero-pills">
+            <span class="badge red">🎄 CHRISTMAS PARTY</span>
+            <span class="badge gold">👥 4～25 人同樂</span>
+            <span class="badge pine">📱 手機掃碼即玩</span>
+          </div>
+          <h1>今年的禮物，<br><em>玩一場再拆！</em></h1>
+          <p class="hero-lead">每人帶一份禮物、貼上號碼牌。<br>三款派對心機小遊戲，決定誰把哪份驚喜帶回家！</p>
+          <div class="actions">
+            <button id="create" class="btn-lg btn-red">🎲 立即開房間 ↗</button>
+            <button class="secondary btn-lg" id="enter">🔑 輸入房號加入</button>
+          </div>
+        </div>
+        <div class="hero-art">
+          <div class="art-frame">
+            <img src="/reindeer.jpg" alt="背著三盒聖誕禮物的木麋鹿">
+            <div class="floating-tag tag-1" aria-hidden="true">🎁 絕不抽到自己</div>
+            <div class="floating-tag tag-2" aria-hidden="true">✨ 現場爆笑互動</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-head">
+        <h2>🎮 挑一款交換禮物遊戲</h2>
+        <p>點擊任一張遊戲卡即可直接開房當主持人</p>
+      </div>
+      <div id="catalog" class="catalog"></div>
+    </section>
+
+    <section id="setup" hidden>
+      <button class="back" id="back">← 回遊戲大廳</button>
+      <div class="setup-shell">
+        <h2 id="setupTitle"></h2>
+        <div id="guide"></div>
+        <form id="entry" class="setup-form">
+          <label id="roomField">
+            <span>🔑 六碼房號</span>
+            <input name="code" autocapitalize="characters" spellcheck="false" pattern="[A-Za-z0-9]{6}" maxlength="6" placeholder="例如 A8K3P9">
+          </label>
+          <div id="avatarField" class="avatar-field">
+            <span class="field-label">🎭 選一個你的派對角色</span>
+            <input type="hidden" name="avatar" value="🦌">
+            <div id="avatarPicker" class="avatar-grid" role="radiogroup" aria-label="派對角色頭像"></div>
+          </div>
+          <label>
+            <span>✨ 你的暱稱</span>
+            <input name="name" maxlength="16" required placeholder="大家怎麼稱呼你？">
+          </label>
+          <label>
+            <span>🎁 禮物的神祕提示（越勾人越好玩！）</span>
+            <input name="hint" maxlength="60" required placeholder="例如：收到它，冬天會少一個下床的理由">
+          </label>
+          <label hidden>
+            <span>🔐 私人復原碼或主持人給的回席碼</span>
+            <input name="recoveryCode" autocomplete="off" spellcheck="false" maxlength="48" placeholder="輸入復原碼或回席碼">
+          </label>
+          <fieldset id="settings" hidden>
+            <legend>⚙️ 派對規則設定</legend>
+            <label><span>人數上限（含主持）</span><input name="capacity" type="number" min="4" max="25" value="25"></label>
+            <label><span>每輪作答秒數</span><input name="seconds" type="number" min="30" max="180" value="75"></label>
+            <label><span>總回合數</span><input name="rounds" type="number" min="1" max="18" value="3"></label>
+          </fieldset>
+          <button id="submitEntry" class="btn-lg btn-red full-btn"></button>
+        </form>
+        <button hidden type="button" class="back switch-link" id="switchEntry"></button>
+      </div>
+    </section>
+
+    <section id="room" hidden></section>
+
+    <dialog id="ticket">
+      <h3>🎫 換機回席碼</h3>
+      <p id="ticketFor"></p>
+      <strong id="ticketCode"></strong>
+      <p>五分鐘內有效、限用一次。請本人在新手機輸入房號，點「換手機」後填入。</p>
+      <form method="dialog"><button class="full-btn">完成</button></form>
+    </dialog>
+    <p id="error" class="sr-error" role="status"></p>
+  </main>
+
+  <footer>
+    <span>🎄 禮物俱樂部　·　聖誕交換禮物派對工具　·　Brad Made It Again</span>
+  </footer>
+</body>
+</html>

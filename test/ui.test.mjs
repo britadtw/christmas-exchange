@@ -1,0 +1,163 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createRoom, join, start, answer, advance, nextRound, resetRoom, setWish, snapshot} from '../game.mjs';
+
+test('UI refreshes prize after missing a full game and preserves in-progress answers when changing wish', async t => {
+  const elements = new Map();
+  let roomHtml = '';
+  let roomRewrites = 0;
+
+  function makeEl(id) {
+    const el = {
+      id,
+      hidden: false,
+      disabled: false,
+      readOnly: false,
+      checked: false,
+      value: id === 'vaultInput' ? '50' : '',
+      textContent: '',
+      className: '',
+      dataset: {},
+      style: {setProperty() {}},
+      classList: {toggle() {}},
+      elements: new Proxy({}, {get: (_, k) => getEl(k)}),
+      focus() {},
+      select() {},
+      setSelectionRange() {},
+      showModal() {},
+      getContext: () => ({clearRect() {}, save() {}, translate() {}, rotate() {}, fillRect() {}, restore() {}}),
+      closest: () => null,
+      querySelector: sel => {
+        if (id === 'room' && sel === '.wish-box') {
+          const match = /<div class="wish-box">[\s\S]*?<\/div><\/div>/.exec(roomHtml);
+          if (!match) return null;
+          return {
+            get outerHTML() { return match[0]; },
+            set outerHTML(next) { roomHtml = roomHtml.replace(match[0], next); }
+          };
+        }
+        return null;
+      },
+      querySelectorAll: () => []
+    };
+    if (id === 'room') {
+      Object.defineProperty(el, 'innerHTML', {
+        get: () => roomHtml,
+        set: next => {
+          roomHtml = next;
+          roomRewrites++;
+          if (elements.has('vaultInput')) elements.get('vaultInput').value = '50';
+          if (elements.has('digitTen')) elements.get('digitTen').textContent = '5';
+          if (elements.has('digitOne')) elements.get('digitOne').textContent = '0';
+        }
+      });
+    } else {
+      el.innerHTML = '';
+    }
+    return el;
+  }
+
+  function getEl(id) {
+    if (!elements.has(id)) elements.set(id, makeEl(id));
+    return elements.get(id);
+  }
+
+  const storage = new Map([['gift-ROOM29', 'guest-token'], ['gift-sound', 'off']]);
+  const intervals = [];
+  const listeners = new Map();
+  let currentRoom;
+  let viewerIndex = 1;
+
+  globalThis.localStorage = {
+    getItem: k => storage.get(k) ?? null,
+    setItem: (k, v) => storage.set(k, String(v)),
+    removeItem: k => storage.delete(k)
+  };
+  globalThis.location = {
+    search: '?room=ROOM29',
+    hostname: 'localhost',
+    origin: 'http://localhost:3225'
+  };
+  globalThis.history = {replaceState() {}};
+  globalThis.window = {
+    scrollTo() {},
+    confirm: () => true,
+    matchMedia: () => ({matches: true})
+  };
+  globalThis.document = {
+    hidden: false,
+    getElementById: getEl,
+    querySelectorAll: () => [],
+    addEventListener: (type, fn) => listeners.set(type, fn)
+  };
+  globalThis.setInterval = fn => {
+    intervals.push(fn);
+    return intervals.length;
+  };
+  globalThis.fetch = async (url, opts = {}) => {
+    if (url.endsWith('/wish')) {
+      const body = JSON.parse(opts.body);
+      setWish(currentRoom, viewerIndex, body.giftNumber);
+    }
+    const data = snapshot(currentRoom, viewerIndex);
+    data.lanOrigin = 'http://192.168.1.88:3225';
+    return {ok: true, status: 200, json: async () => data};
+  };
+
+  t.after(() => {
+    for (const k of ['localStorage', 'location', 'history', 'window', 'document', 'fetch']) delete globalThis[k];
+  });
+
+  // Setup Game 1 finished ('done') where seat 1 missed round 3 and got gift #3 (index 2)
+  currentRoom = createRoom({game: 'code', name: '主持', hint: '紅盒', rounds: 1});
+  for (let i = 1; i < 4; i++) join(currentRoom, {name: '玩家' + i, hint: '禮物' + i});
+  start(currentRoom, 0, 1000);
+  answer(currentRoom, 0, {round: 1, value: currentRoom.secret}, 1001);
+  advance(currentRoom, currentRoom.deadline);
+  currentRoom.result = [1, 2, 3, 0]; // seat 1 -> gift index 2 (03 號)
+
+  await import('../public/app.mjs');
+  await new Promise(r => setTimeout(r, 20));
+  assert.match(roomHtml, /去拿桌上的 03 號禮物！/);
+
+  // Seat 1 locks phone and misses an entire second game that ends with a different gift (#4, index 3)
+  document.hidden = true;
+  resetRoom(currentRoom, 0, {game: 'code', rounds: 1});
+  start(currentRoom, 0, 50000);
+  answer(currentRoom, 0, {round: 1, value: currentRoom.secret}, 50001);
+  advance(currentRoom, currentRoom.deadline);
+  currentRoom.result = [2, 3, 0, 1]; // seat 1 -> gift index 3 (04 號)
+
+  document.hidden = false;
+  listeners.get('visibilitychange')();
+  await new Promise(r => setTimeout(r, 20));
+  assert.match(roomHtml, /去拿桌上的 04 號禮物！/);
+  assert.doesNotMatch(roomHtml, /去拿桌上的 03 號禮物！/);
+
+  // Start Game 3 ('playing' decode round) and type an answer before changing wish
+  resetRoom(currentRoom, 0, {game: 'code', rounds: 3});
+  start(currentRoom, 0, 90000);
+  listeners.get('visibilitychange')();
+  await new Promise(r => setTimeout(r, 20));
+
+  const rewritesBeforeWish = roomRewrites;
+  const vaultInput = getEl('vaultInput');
+  vaultInput.value = '73';
+  vaultInput.oninput();
+  assert.equal(getEl('digitTen').textContent, 7);
+  assert.equal(getEl('digitOne').textContent, 3);
+
+  // Clicking a wish chip updates .wish-box without wiping #room or resetting #vaultInput
+  getEl('room').onclick({
+    target: {
+      closest: sel => sel === '[data-wish]' ? {dataset: {wish: '4'}} : null
+    }
+  });
+  await new Promise(r => setTimeout(r, 20));
+
+  assert.equal(roomRewrites, rewritesBeforeWish);
+  assert.equal(vaultInput.value, '73');
+  assert.equal(getEl('digitTen').textContent, 7);
+  assert.equal(getEl('digitOne').textContent, 3);
+  assert.match(roomHtml, /目前已鎖定 04 號/);
+});

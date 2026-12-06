@@ -1,0 +1,7 @@
+{
+  "name": "christmas-exchange",
+  "private": true,
+  "type": "module",
+  "engines": {"node": ">=22.13"},
+  "scripts": {"start": "node server.mjs", "test": "node --test"}
+}
