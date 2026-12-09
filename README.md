@@ -44,3 +44,19 @@ npm test
 在原手機、原瀏覽器及相同網站位址重開房間連結，或從首頁輸入房號，即可回席。在房內展開「查看私人復原碼」並私下另存。換機時輸入房號，點「換手機？使用回席碼或復原碼」，即可接回原本的禮物、作答及主持權。復原碼可重複使用，每次兌換都會讓舊登入憑證失效。
 
 主持人可在名單點「協助換機」，當面給玩家五分鐘有效的單次回席碼。主持人只能查看自己的永久復原碼。
+
+## 營運監控後台（`/admin`）
+
+設定環境變數 `ADMIN_PASSWORD` 後即可啟用 `/admin` 營運戰情室（未設定時 `/admin` 與 `/api/admin/*` 皆回傳 `404`）：
+
+```sh
+ADMIN_PASSWORD=your-secret npm start
+```
+
+開啟 <http://localhost:3225/admin> 輸入密碼即可查看：
+
+- **即時戰情與部署安全燈號**：目前在線玩家數、進行中與等待室房間清單、是否可安全重啟部署。
+- **流量與派對轉換漏斗**：每小時／每日 PV 與去識別化 UV（自動排除爬蟲與監控探針、不儲存原始 IP）、LINE／IG／Threads／邀請連結來源與裝置分佈、開房 → 滿 4 人成局 → 完賽 → 續玩漏斗。
+- **遊戲表現與系統健康**：三款遊戲完賽率、平均人數、全員提前交卷率、記憶體與 SQLite 容量、4xx／5xx 狀態診斷。統計資料獨立存於 `data/rooms.sqlite`，不受七天舊房清理影響。
+
+線上環境於 GitHub Repo Secrets 設定 `ADMIN_PASSWORD` 後部署即可啟用；若需同時串接 Google Analytics 4，可另外在 Repo Variables 設定 `GA_MEASUREMENT_ID`（如 `G-XXXXXXXXXX`）。亦可使用 `Authorization: Bearer <ADMIN_PASSWORD>` 呼叫 `GET /api/admin/stats`。

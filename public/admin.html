@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#133d35">
+  <title>營運戰情室 · 禮物俱樂部</title>
+  <link rel="stylesheet" href="/admin.css">
+  <script type="module" src="/admin.mjs"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <a class="brand" href="/admin">
+        <span class="brand-badge" aria-hidden="true">🎄</span>
+        <span>禮物俱樂部</span>
+      </a>
+      <span class="tag-ops">ADMIN OPS</span>
+    </div>
+    <div class="topbar-actions">
+      <a class="ghost-btn" href="/" target="_blank" rel="noopener">↗ 前台首頁</a>
+      <button type="button" id="logoutBtn" class="ghost-btn" hidden>登出</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="loginView" class="login-wrap" hidden>
+      <div class="card login-card">
+        <div class="login-icon" aria-hidden="true">🔐</div>
+        <h1>營運戰情室</h1>
+        <p class="muted">查看即時在線派對、流量來源、開房完賽漏斗與系統健康狀態。</p>
+        <form id="loginForm" class="login-form">
+          <label>
+            <span>管理員密碼</span>
+            <input type="password" id="passwordInput" name="password" autocomplete="current-password" required placeholder="輸入 ADMIN_PASSWORD">
+          </label>
+          <p id="loginError" class="error-msg" role="alert" hidden></p>
+          <button type="submit" id="loginSubmit" class="primary-btn">進入後台</button>
+        </form>
+      </div>
+    </section>
+
+    <section id="dashView" class="dash" hidden>
+      <div id="deployBanner" class="deploy-banner">
+        <div class="deploy-status">
+          <span id="deployDot" class="status-dot"></span>
+          <div>
+            <strong id="deployLabel">載入中…</strong>
+            <p id="deployDetail" class="muted"></p>
+          </div>
+        </div>
+        <div class="refresh-controls">
+          <span id="updatedAt" class="mono muted">--:--:--</span>
+          <label class="auto-toggle">
+            <input type="checkbox" id="autoRefresh" checked>
+            <span>每 5 秒更新</span>
+          </label>
+          <button type="button" id="refreshBtn" class="ghost-btn">↻ 立即更新</button>
+        </div>
+      </div>
+
+      <p id="dashError" class="error-banner" role="alert" hidden></p>
+
+      <div id="kpiGrid" class="kpi-grid"></div>
+
+      <section class="card panel">
+        <div class="panel-head">
+          <div>
+            <h2>📡 即時房間雷達</h2>
+            <p class="muted">依據玩家每秒輪詢心跳判定在線狀態（12 秒內活躍視為在線，零磁碟寫入負擔）</p>
+          </div>
+          <div id="roomFilters" class="segmented" role="tablist" aria-label="房間狀態篩選">
+            <button type="button" data-room-filter="all" class="active">全部</button>
+            <button type="button" data-room-filter="active">進行中</button>
+            <button type="button" data-room-filter="lobby">等待室</button>
+            <button type="button" data-room-filter="done">已結算</button>
+          </div>
+        </div>
+        <div id="liveRoomsList" class="rooms-list"></div>
+      </section>
+
+      <section class="card panel">
+        <div class="panel-head">
+          <div>
+            <h2>📈 流量與開局趨勢</h2>
+            <p id="botNote" class="muted">點擊或移至時間柱可查看該時段詳細訪客與場次數據</p>
+          </div>
+          <div id="trendTabs" class="segmented" role="tablist" aria-label="趨勢時間範圍">
+            <button type="button" data-trend="24h" class="active">過去 24 小時</button>
+            <button type="button" data-trend="7d">近 7 天</button>
+            <button type="button" data-trend="30d">近 30 天</button>
+          </div>
+        </div>
+        <div id="trendInspector" class="trend-inspector"></div>
+        <div id="trendChart" class="trend-chart"></div>
+        <div class="chart-legend">
+          <span><i class="swatch uv"></i>不重複訪客 (UV)</span>
+          <span><i class="swatch pv"></i>總瀏覽 (PV)</span>
+          <span><i class="swatch game"></i>有開房 / 完賽時段</span>
+        </div>
+      </section>
+
+      <div class="two-col">
+        <section class="card panel">
+          <div class="panel-head">
+            <div>
+              <h2>🎯 派對轉換漏斗</h2>
+              <p class="muted">從進站訪客到湊滿 4 人開局、完賽與續玩</p>
+            </div>
+            <div id="funnelTabs" class="segmented" role="tablist" aria-label="漏斗統計區間">
+              <button type="button" data-funnel="today">今日</button>
+              <button type="button" data-funnel="days7">7 天</button>
+              <button type="button" data-funnel="days30" class="active">30 天</button>
+              <button type="button" data-funnel="allTime">累計</button>
+            </div>
+          </div>
+          <div id="funnelBody"></div>
+        </section>
+
+        <section class="card panel">
+          <div class="panel-head">
+            <div>
+              <h2>🧭 流量來源與裝置（近 30 天）</h2>
+              <p class="muted">自動辨識 LINE / IG / Threads 內建瀏覽器與邀請連結</p>
+            </div>
+          </div>
+          <div id="dimensionsBody" class="dims-stack"></div>
+        </section>
+      </div>
+
+      <section class="card panel">
+        <div class="panel-head">
+          <div>
+            <h2>🎮 三款遊戲表現與順暢度（歷史累計）</h2>
+            <p class="muted">即使房間超過 7 天自動清理，歷史場次與完賽統計仍會永久保留</p>
+          </div>
+        </div>
+        <div id="gamesMatrix" class="games-grid"></div>
+      </section>
+
+      <section class="card panel">
+        <div class="panel-head">
+          <div>
+            <h2>🛠️ 系統資源與 API 診斷</h2>
+            <p class="muted">記憶體、SQLite 容量、近 60 分鐘請求分佈與常見錯誤狀態</p>
+          </div>
+        </div>
+        <div id="systemBody"></div>
+      </section>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <span>🎄 禮物俱樂部 · Admin Telemetry · 零外部追蹤 Cookie / 去識別化統計</span>
+  </footer>
+</body>
+</html>

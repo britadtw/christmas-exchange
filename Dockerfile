@@ -2,7 +2,7 @@ FROM node:22-alpine
 
 WORKDIR /app
 
-COPY package.json server.mjs game.mjs party.mjs qr.mjs ./
+COPY package.json server.mjs game.mjs party.mjs qr.mjs telemetry.mjs ./
 COPY public ./public
 
 RUN mkdir -p /app/data \
