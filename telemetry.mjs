@@ -51,7 +51,7 @@ export function classifyVisit(req, url) {
         : 'Other';
 
   const hasInvite = Boolean(url.searchParams.get('room'));
-  const entry = hasInvite ? '邀請連結 (?room=)' : '首頁大廳 (/)';
+  const entry = hasInvite ? '邀請連結 (?room=)' : url.pathname === '/guide' ? '玩法說明 (/guide)' : '首頁大廳 (/)';
 
   const utm = (url.searchParams.get('utm_source') || '').trim().replace(/[^\w.\-\u4e00-\u9fff ]/g, '').slice(0, 28);
   let source = '';

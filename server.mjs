@@ -7,6 +7,7 @@ import {dirname} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {renderBoutiqueQrSvg} from './qr.mjs';
 import {createTelemetry} from './telemetry.mjs';
+import {games} from './public/games.mjs';
 import {answer, advance, createRoom, demand, join, issuePass, nextRound, recover, removePlayer, resetRoom, setWish, snapshot, start, upgradeRoom} from './game.mjs';
 
 const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -22,16 +23,76 @@ const read = db.prepare('SELECT state FROM rooms WHERE code=?');
 const insert = db.prepare('INSERT INTO rooms VALUES (?,?,?)');
 const save = db.prepare('UPDATE rooms SET state=?, touched=? WHERE code=?');
 const expire = db.prepare('DELETE FROM rooms WHERE touched < ?');
-const types = {'index.html':'text/html; charset=utf-8', 'app.mjs':'text/javascript; charset=utf-8','games.mjs':'text/javascript; charset=utf-8','style.css':'text/css; charset=utf-8','reindeer.jpg':'image/jpeg'};
+const publicOrigin = (process.env.PUBLIC_ORIGIN || 'https://christmas-exchange.britad.com').trim().replace(/\/+$/,'');
+const escHtml = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// Guide copy is rendered from the same game definitions the app uses, so the public rules cannot drift.
+const guideGames = Object.values(games).map(g => `      <section class="info">
+        <h2>${escHtml(g.icon)} ${escHtml(g.title)}（${escHtml(g.label)}）</h2>
+        <p>${escHtml(g.description)}</p>
+        <h3>三種回合</h3>
+        <ul>
+${g.steps.map(([name, text]) => `          <li><strong>${escHtml(name)}：</strong>${escHtml(text)}</li>`).join('\n')}
+        </ul>
+        <h3>規則</h3>
+        <ol>
+${g.rules.map(rule => `          <li>${escHtml(rule)}</li>`).join('\n')}
+        </ol>
+      </section>`).join('\n\n');
+const textFiles = new Map(Object.entries({
+  '/robots.txt': ['text/plain; charset=utf-8', `User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /api/
+Disallow: /qr
+
+Sitemap: ${publicOrigin}/sitemap.xml
+`],
+  '/sitemap.xml': ['application/xml; charset=utf-8', `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>${publicOrigin}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>
+  <url><loc>${publicOrigin}/guide</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+</urlset>
+`],
+  '/llms.txt': ['text/plain; charset=utf-8', `# 禮物俱樂部
+
+> 免費的線上交換禮物派對遊戲，給 4～25 人的聖誕派對、尾牙或朋友聚會。每人帶一份實體禮物、用自己的手機加入，三款小遊戲決定誰帶走哪份禮物，每個人拿到的一定是別人帶來的禮物。免安裝、免註冊。
+
+## 重點
+
+- 人數：4～25 人，主持人也一起交換，滿 4 人可開始。
+- 加入：掃等待室 QR Code 或輸入六碼房號，填暱稱與一句禮物提示。
+- 回合：預設 3 輪、每輪最多 75 秒；可設定 1～18 輪、每輪 30～180 秒。
+- 玩法：${Object.values(games).map(g => `${g.title}（${g.tagline}）`).join('、')}。
+- 費用：免費。
+- 資料：超過七天沒有操作的房間會被清除，不需要電話或 Email。
+- 語言：繁體中文（台灣）。
+
+## 頁面
+
+- [首頁與開房](${publicOrigin}/): 介紹、開房、輸入房號加入、常見問題
+- [玩法說明](${publicOrigin}/guide): 三款玩法的完整規則與 8 人聚會主持範例
+
+## 作者
+
+- [Brad 又做了個東西](https://portaly.cc/bradmakeitagain): 作者的作品總覽
+`]
+}));
+const types = {'index.html':'text/html; charset=utf-8', 'guide.html':'text/html; charset=utf-8', 'app.mjs':'text/javascript; charset=utf-8','games.mjs':'text/javascript; charset=utf-8','style.css':'text/css; charset=utf-8','reindeer.jpg':'image/jpeg'};
 const assets = new Map(Object.entries(types).map(([file,type]) => [file,{type,body:readFileSync(new URL('./public/'+file,import.meta.url))}]));
+for (const file of ['index.html','guide.html']) {
+  const asset = assets.get(file);
+  asset.body = Buffer.from(asset.body.toString('utf8').replace('__GAMES__', () => guideGames).replaceAll('__ORIGIN__', publicOrigin));
+}
 const adminTypes = {'admin.html':'text/html; charset=utf-8', 'admin.mjs':'text/javascript; charset=utf-8', 'admin.css':'text/css; charset=utf-8'};
 const adminAssets = new Map(Object.entries(adminTypes).map(([file,type]) => [file,{type,body:readFileSync(new URL('./public/'+file,import.meta.url))}]));
 
 const gaId = (process.env.GA_MEASUREMENT_ID || '').trim();
 if (/^G-[A-Z0-9]+$/i.test(gaId)) {
   const snippet = `<script async src="https://www.googletagmanager.com/gtag/js?id=${gaId}"></script><script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${gaId}');</script></head>`;
-  const indexAsset = assets.get('index.html');
-  indexAsset.body = Buffer.from(indexAsset.body.toString('utf8').replace('</head>', snippet));
+  for (const file of ['index.html','guide.html']) {
+    const htmlAsset = assets.get(file);
+    htmlAsset.body = Buffer.from(htmlAsset.body.toString('utf8').replace('</head>', snippet));
+  }
 }
 
 async function payload(req) {
@@ -94,15 +155,21 @@ const server = http.createServer(async (req,res) => {
       }
       demand(false, '找不到頁面', 404);
     }
-    const asset = assets.get(url.pathname === '/' ? 'index.html' : url.pathname.slice(1));
+    const textFile = textFiles.get(url.pathname);
+    if (textFile && req.method === 'GET') {
+      routeKind = 'asset';
+      return send(200, textFile[0], textFile[1], {'Cache-Control':'public, max-age=3600'});
+    }
+    const asset = assets.get(url.pathname === '/' ? 'index.html' : url.pathname === '/guide' ? 'guide.html' : url.pathname.slice(1));
     if (asset && req.method === 'GET') {
-      if (url.pathname === '/') {
+      if (url.pathname === '/' || url.pathname === '/guide') {
         routeKind = 'page';
         telemetry.recordPageView(req, url);
       } else {
         routeKind = 'asset';
       }
-      return send(200,asset.type,asset.body);
+      // Room invites share the home document; keep them out of search results.
+      return send(200,asset.type,asset.body, url.searchParams.has('room') ? {'X-Robots-Tag':'noindex'} : {});
     }
     if (url.pathname === '/api/health' && req.method === 'GET') {
       routeKind = 'health';

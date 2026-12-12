@@ -217,3 +217,45 @@ test('admin auth, rate limit, bot filtering, privacy, and full party funnel tele
   const afterLogout = await fetch(origin + '/api/admin/stats', {headers: {Cookie: cookie}});
   assert.equal(afterLogout.status, 401);
 });
+
+test('public pages are indexable with structured data while room invites stay out of search', async t => {
+  const origin = await startServer(t, {ADMIN_PASSWORD: '', GA_MEASUREMENT_ID: '', PUBLIC_ORIGIN: 'https://gifts.example.tw/'});
+
+  const home = await fetch(origin + '/');
+  assert.equal(home.status, 200);
+  assert.equal(home.headers.get('x-robots-tag'), null);
+  const homeHtml = await home.text();
+  assert.match(homeHtml, /<link rel="canonical" href="https:\/\/gifts\.example\.tw\/">/);
+  assert.match(homeHtml, /<meta name="description" content="[^"]{40,}">/);
+  assert.doesNotMatch(homeHtml, /__ORIGIN__|__GAMES__/);
+  const ld = JSON.parse(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(homeHtml)[1]);
+  const faq = ld['@graph'].find(node => node['@type'] === 'FAQPage');
+  assert.ok(ld['@graph'].some(node => node['@type'] === 'WebApplication'));
+  // Every structured answer must also be readable on the page itself.
+  for (const item of faq.mainEntity) {
+    assert.ok(homeHtml.includes('<summary>' + item.name + '</summary><p>' + item.acceptedAnswer.text + '</p>'), item.name);
+  }
+
+  const invite = await fetch(origin + '/?room=A8K3P9');
+  assert.equal(invite.status, 200);
+  assert.equal(invite.headers.get('x-robots-tag'), 'noindex');
+
+  const guide = await fetch(origin + '/guide');
+  assert.equal(guide.status, 200);
+  const guideHtml = await guide.text();
+  assert.match(guideHtml, /<link rel="canonical" href="https:\/\/gifts\.example\.tw\/guide">/);
+  for (const title of ['禮物叛逃中', '聖誕密碼', '星星躲哪裡', '主持範例']) assert.ok(guideHtml.includes(title), title);
+  assert.doesNotMatch(guideHtml, /__ORIGIN__|__GAMES__/);
+  for (const block of guideHtml.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) JSON.parse(block[1]);
+
+  const robots = await (await fetch(origin + '/robots.txt')).text();
+  assert.match(robots, /Disallow: \/admin/);
+  assert.match(robots, /Sitemap: https:\/\/gifts\.example\.tw\/sitemap\.xml/);
+  const sitemap = await (await fetch(origin + '/sitemap.xml')).text();
+  assert.match(sitemap, /<loc>https:\/\/gifts\.example\.tw\/<\/loc>/);
+  assert.match(sitemap, /<loc>https:\/\/gifts\.example\.tw\/guide<\/loc>/);
+  assert.doesNotMatch(sitemap, /room=/);
+  const llms = await fetch(origin + '/llms.txt');
+  assert.equal(llms.status, 200);
+  assert.match(await llms.text(), /4～25 人/);
+});

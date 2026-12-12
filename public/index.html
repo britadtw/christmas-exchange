@@ -4,7 +4,33 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#133d35">
-  <title>禮物俱樂部 · 聖誕交換禮物派對遊戲</title>
+  <title>禮物俱樂部｜免費線上交換禮物遊戲，4～25 人手機掃碼就能玩</title>
+  <meta name="description" content="免費、免安裝、免註冊的聖誕交換禮物派對遊戲。4～25 人各帶一份禮物，手機掃 QR Code 加入，用三款心機小遊戲決定誰帶走哪份禮物，保證不會拿回自己的。">
+  <meta name="robots" content="index,follow,max-image-preview:large">
+  <link rel="canonical" href="__ORIGIN__/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="zh_TW">
+  <meta property="og:site_name" content="禮物俱樂部">
+  <meta property="og:url" content="__ORIGIN__/">
+  <meta property="og:title" content="禮物俱樂部｜交換禮物，玩一場再拆">
+  <meta property="og:description" content="4～25 人的聖誕交換禮物派對遊戲。免安裝、免註冊，手機掃碼加入，三款小遊戲決定誰帶走哪份禮物。">
+  <meta property="og:image" content="__ORIGIN__/reindeer.jpg">
+  <meta property="og:image:alt" content="背著三盒聖誕禮物的木麋鹿">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@graph":[
+    {"@type":"WebApplication","@id":"__ORIGIN__/#app","name":"禮物俱樂部","alternateName":"禮物俱樂部 交換禮物派對遊戲","url":"__ORIGIN__/","description":"4～25 人的聖誕交換禮物派對遊戲。每人帶一份禮物、用自己的手機加入，三款小遊戲決定誰帶走哪份禮物，每個人拿到的都是別人的禮物。","applicationCategory":"GameApplication","operatingSystem":"任何有瀏覽器的手機或電腦","browserRequirements":"需要開啟 JavaScript","inLanguage":"zh-Hant-TW","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"TWD"},"image":"__ORIGIN__/reindeer.jpg","featureList":["4～25 人同樂，主持人也一起交換","掃 QR Code 或輸入六碼房號加入，免安裝、免註冊","三款玩法：禮物叛逃中、聖誕密碼、星星躲哪裡","每份禮物只分配一次，不會拿回自己的禮物","可設定 1～18 輪、每輪 30～180 秒"],"author":{"@type":"Person","name":"Brad","url":"https://portaly.cc/bradmakeitagain"}},
+    {"@type":"FAQPage","@id":"__ORIGIN__/#faq","inLanguage":"zh-Hant-TW","mainEntity":[
+      {"@type":"Question","name":"交換禮物需要幾個人才能玩？","acceptedAnswer":{"@type":"Answer","text":"4～25 人。主持人也算一位、一起交換禮物，滿 4 人就能開始。"}},
+      {"@type":"Question","name":"需要下載 App 或註冊帳號嗎？","acceptedAnswer":{"@type":"Answer","text":"都不用。每人用自己的手機瀏覽器，掃等待室的 QR Code 或輸入六碼房號，填暱稱和一句禮物提示就能加入。"}},
+      {"@type":"Question","name":"會不會抽到自己帶的禮物？","acceptedAnswer":{"@type":"Answer","text":"不會。三款玩法結算時每份禮物只分配一次，每個人拿到的一定是別人帶來的禮物。"}},
+      {"@type":"Question","name":"一場要玩幾輪、多久？","acceptedAnswer":{"@type":"Answer","text":"預設 3 輪、每輪最多 75 秒，全員送出就提前結算。開房時可改成 1～18 輪、每輪 30～180 秒。"}},
+      {"@type":"Question","name":"禮物俱樂部要收費嗎？","acceptedAnswer":{"@type":"Answer","text":"免費。開房、加入、玩完整場和看結果都不用付費，也沒有人數加購。"}},
+      {"@type":"Question","name":"朋友不在同一個 Wi-Fi 可以加入嗎？","acceptedAnswer":{"@type":"Answer","text":"可以，邀請連結不限同一個網路。不過玩法是為同一個現場設計的，過程中會需要彼此喊話、交換線索。"}},
+      {"@type":"Question","name":"房間會保留多久？","acceptedAnswer":{"@type":"Answer","text":"同一台手機重新整理或重開邀請連結可以回到原座位。超過七天沒有操作的房間會被清除，加入時不需要留下電話或 Email。"}}
+    ]}
+  ]}
+  </script>
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.mjs"></script>
 </head>
@@ -56,6 +82,39 @@
         <p>點擊任一張遊戲卡即可直接開房當主持人</p>
       </div>
       <div id="catalog" class="catalog"></div>
+
+      <section class="info" aria-labelledby="howTitle">
+        <h2 id="howTitle">禮物俱樂部是什麼？</h2>
+        <p>禮物俱樂部是免費的線上交換禮物遊戲，給 4～25 人的聖誕派對、公司尾牙或朋友聚會使用。每個人帶一份實體禮物、用自己的手機加入，玩完三款小遊戲之一，系統就決定誰帶走哪份禮物，而且每個人拿到的一定是別人的禮物。不用安裝 App，也不用註冊。</p>
+        <h3>怎麼開始？</h3>
+        <ol>
+          <li><strong>主持人開房：</strong>挑一款遊戲，填暱稱和一句禮物提示。主持人也一起交換。</li>
+          <li><strong>大家掃碼加入：</strong>掃等待室的 QR Code 或輸入六碼房號，把畫面指定的號碼寫在自己的禮物上。滿 4 人即可開始。</li>
+          <li><strong>各自用手機作答：</strong>預設 3 輪、每輪最多 75 秒，全員送出就提前結算。</li>
+          <li><strong>揭曉領禮物：</strong>依手機上顯示的號碼領走禮物，可以原班人馬再玩一局。</li>
+        </ol>
+        <p><a href="/guide">看三款玩法的完整規則與主持範例 →</a></p>
+      </section>
+
+      <section class="info faq" aria-labelledby="faqTitle">
+        <h2 id="faqTitle">常見問題</h2>
+        <details><summary>交換禮物需要幾個人才能玩？</summary><p>4～25 人。主持人也算一位、一起交換禮物，滿 4 人就能開始。</p></details>
+        <details><summary>需要下載 App 或註冊帳號嗎？</summary><p>都不用。每人用自己的手機瀏覽器，掃等待室的 QR Code 或輸入六碼房號，填暱稱和一句禮物提示就能加入。</p></details>
+        <details><summary>會不會抽到自己帶的禮物？</summary><p>不會。三款玩法結算時每份禮物只分配一次，每個人拿到的一定是別人帶來的禮物。</p></details>
+        <details><summary>一場要玩幾輪、多久？</summary><p>預設 3 輪、每輪最多 75 秒，全員送出就提前結算。開房時可改成 1～18 輪、每輪 30～180 秒。</p></details>
+        <details><summary>禮物俱樂部要收費嗎？</summary><p>免費。開房、加入、玩完整場和看結果都不用付費，也沒有人數加購。</p></details>
+        <details><summary>朋友不在同一個 Wi-Fi 可以加入嗎？</summary><p>可以，邀請連結不限同一個網路。不過玩法是為同一個現場設計的，過程中會需要彼此喊話、交換線索。</p></details>
+        <details><summary>房間會保留多久？</summary><p>同一台手機重新整理或重開邀請連結可以回到原座位。超過七天沒有操作的房間會被清除，加入時不需要留下電話或 Email。</p></details>
+      </section>
+
+      <nav class="info more" aria-label="Brad 的其他作品">
+        <h2>Brad 的其他免費小工具</h2>
+        <ul>
+          <li><a href="https://next-hangout.britad.com/">下次就約這天</a>：朋友勾選有空的日期，人數到了自動成團。</li>
+          <li><a href="https://who-took-this.britad.com/">這張誰拍的？</a>：每人交一張照片，大家猜是誰拍的。</li>
+          <li><a href="https://card.britad.com/">拾光貓語</a>：做一張有動畫、照片和拆禮物互動的生日卡片。</li>
+        </ul>
+      </nav>
     </section>
 
     <section id="setup" hidden>
@@ -110,7 +169,7 @@
   </main>
 
   <footer>
-    <span>🎄 禮物俱樂部　·　聖誕交換禮物派對工具　·　Brad Made It Again</span>
+    <span>🎄 禮物俱樂部　·　聖誕交換禮物派對工具　·　<a href="/guide">玩法說明</a>　·　<a href="https://portaly.cc/bradmakeitagain" target="_blank" rel="noopener noreferrer">Brad 又做了個東西</a></span>
   </footer>
 <!-- brad-stats -->
 <details style="font:13px/1.7 system-ui;max-width:38rem;margin:12px auto;padding:0 16px;text-align:center">

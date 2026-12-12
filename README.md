@@ -60,3 +60,10 @@ ADMIN_PASSWORD=your-secret npm start
 - **遊戲表現與系統健康**：三款遊戲完賽率、平均人數、全員提前交卷率、記憶體與 SQLite 容量、4xx／5xx 狀態診斷。統計資料獨立存於 `data/rooms.sqlite`，不受七天舊房清理影響。
 
 線上環境於 GitHub Repo Secrets 設定 `ADMIN_PASSWORD` 後部署即可啟用；若需同時串接 Google Analytics 4，可另外在 Repo Variables 設定 `GA_MEASUREMENT_ID`（如 `G-XXXXXXXXXX`）。亦可使用 `Authorization: Bearer <ADMIN_PASSWORD>` 呼叫 `GET /api/admin/stats`。
+
+## 搜尋與 AI 收錄
+
+- 公開頁：首頁 `/` 與玩法說明 `/guide`（三款玩法規則取自 `public/games.mjs`，加一個 8 人主持範例）。兩頁都有 canonical、Open Graph 與 JSON-LD；首頁的 FAQ 結構化資料必須和頁面上的問答逐字一致，測試會檢查。
+- `/robots.txt`、`/sitemap.xml`、`/llms.txt` 由 `server.mjs` 產生。網址來源為 `PUBLIC_ORIGIN`，未設定時使用 `https://christmas-exchange.britad.com`。
+- 私人路由：帶 `?room=` 的邀請連結與 `/admin` 回傳 `X-Robots-Tag: noindex`，不列入 sitemap。
+- 修改人數、回合、保存天數等規則時，同步更新首頁說明、FAQ、JSON-LD 與 `llms.txt`。
