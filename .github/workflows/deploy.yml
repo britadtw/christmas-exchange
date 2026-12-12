@@ -14,7 +14,7 @@ jobs:
     name: Test
     runs-on: ubuntu-latest      # 不要改成 self-hosted：PR 的程式碼不能在家用主機上跑
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v5
         with:
@@ -43,7 +43,7 @@ jobs:
       group: deploy-christmas-exchange
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       # 在主機上 build、替換容器、等 healthy，失敗自動退回上一版
       # https://github.com/britadtw/deploy-workflows
