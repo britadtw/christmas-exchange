@@ -788,6 +788,7 @@ function draw(s) {
     else if (s.phase === 'reveal') sfx('reveal');
     else if (s.phase === 'done') { sfx('win'); launchConfetti(); }
   }
+  if (s.phase === 'done' && prevStageKey !== stageKey) document.dispatchEvent?.(new Event('brad:finish'));
   prevStageKey = stageKey;
 
   const {serverTime, count, submittedPlayers, wish, ...view} = s;
