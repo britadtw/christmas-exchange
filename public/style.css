@@ -1227,6 +1227,23 @@ legend { font-weight: 900; padding: 0 6px; }
   gap: 8px;
 }
 
+.creator-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 20px;
+  margin: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.creator-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--pine-mid);
+  font-size: 15px;
+  text-underline-offset: 4px;
+}
+
 /* Leaderboard List */
 .leaderboard {
   list-style: none;

@@ -119,6 +119,7 @@ test('UI refreshes prize after missing a full game and preserves in-progress ans
   await import('../public/app.mjs');
   await new Promise(r => setTimeout(r, 20));
   assert.match(roomHtml, /去拿桌上的 03 號禮物！/);
+  assert.ok(roomHtml.includes('href="https://portaly.cc/bradmakeitagain/support" target="_blank" rel="noopener noreferrer"'));
 
   // Seat 1 locks phone and misses an entire second game that ends with a different gift (#4, index 3)
   document.hidden = true;
@@ -141,6 +142,7 @@ test('UI refreshes prize after missing a full game and preserves in-progress ans
   await new Promise(r => setTimeout(r, 20));
 
   const rewritesBeforeWish = roomRewrites;
+  assert.doesNotMatch(roomHtml, /portaly\.cc/);
   const vaultInput = getEl('vaultInput');
   vaultInput.value = '73';
   vaultInput.oninput();

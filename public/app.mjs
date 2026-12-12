@@ -840,7 +840,12 @@ function draw(s) {
         : '<form id="choiceForm"><div class="choice-grid">' + options.map((v, i) => '<label class="choice-card"><input type="radio" name="choice" value="' + i + '" required><strong>' + html(v) + '</strong></label>').join('') + '</div><button class="btn-lg btn-red full-btn">送出選擇</button></form>';
       content = '<div class="panel stage"><h3>' + prompt + '</h3>' + (s.submitted ? '<b>✅ 已收到你的選擇</b>' : control) + '</div>';
     } else {
-      content = finalPrizeCard(s) + (s.settings ? partyPanel(s) : '<p>' + html(s.note) + '</p>') + '<a class="action-link secondary" href="/">← 回遊戲大廳</a>';
+      content = finalPrizeCard(s) + (s.settings ? partyPanel(s) : '<p>' + html(s.note) + '</p>') +
+        '<a class="action-link secondary" href="/">← 回遊戲大廳</a>' +
+        '<nav class="creator-links" aria-label="作者與支持">' +
+          '<a href="https://portaly.cc/bradmakeitagain" target="_blank" rel="noopener noreferrer">Brad 又做了個東西</a>' +
+          '<a href="https://portaly.cc/bradmakeitagain/support" target="_blank" rel="noopener noreferrer">☕ 請 Brad 喝杯咖啡</a>' +
+        '</nav>';
     }
 
     byId('room').innerHTML = header + content + roster(s) +
