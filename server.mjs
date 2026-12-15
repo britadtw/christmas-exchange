@@ -15,7 +15,7 @@ const dir = new URL('./data/', import.meta.url);
 const dbPath = process.env.ROOM_DB || new URL('rooms.sqlite', dir).pathname;
 if (dbPath !== ':memory:') mkdirSync(dirname(dbPath), {recursive:true});
 const db = new DatabaseSync(dbPath);
-db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
+db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;');
 db.exec('CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, state TEXT NOT NULL, touched INTEGER NOT NULL)');
 const telemetry = createTelemetry({db, dbPath, adminPassword: process.env.ADMIN_PASSWORD});
 const ping = db.prepare('SELECT 1 AS ok');
@@ -23,6 +23,15 @@ const read = db.prepare('SELECT state FROM rooms WHERE code=?');
 const insert = db.prepare('INSERT INTO rooms VALUES (?,?,?)');
 const save = db.prepare('UPDATE rooms SET state=?, touched=? WHERE code=?');
 const expire = db.prepare('DELETE FROM rooms WHERE touched < ?');
+// secure_delete zeroes freed space in the database file; the write-ahead log still holds old copies
+// of every changed page until it is checkpointed and truncated.
+const eraseOldPages = () => db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+function expireRooms(now) {
+  expire.run(now - 7 * 86400000);
+  eraseOldPages();
+}
+expireRooms(Date.now());
+setInterval(() => expireRooms(Date.now()), 3600000).unref();
 const publicOrigin = (process.env.PUBLIC_ORIGIN || 'https://christmas-exchange.britad.com').trim().replace(/\/+$/,'');
 const escHtml = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Guide copy is rendered from the same game definitions the app uses, so the public rules cannot drift.
@@ -188,7 +197,7 @@ const server = http.createServer(async (req,res) => {
     const now = Date.now();
     if (url.pathname === '/api/rooms' && post) {
       routeKind = 'action';
-      expire.run(now - 7 * 86400000);
+      expireRooms(now);
       const room = createRoom(data);
       let code;
       do {code = Array.from({length:6},()=>alphabet[randomInt(alphabet.length)]).join('');} while (!/[A-Z]/.test(code) || !/[2-9]/.test(code) || read.get(code));
@@ -230,6 +239,7 @@ const server = http.createServer(async (req,res) => {
       if (leaving) {
         if (room.players.length) save.run(JSON.stringify(room),now,code);
         else db.prepare('DELETE FROM rooms WHERE code=?').run(code);
+        eraseOldPages();
         return json({left:true});
       }
     } else if (post && action==='pass') {
@@ -256,6 +266,7 @@ const server = http.createServer(async (req,res) => {
       telemetry.onRoomReset(code, room, now);
     } else demand(req.method === 'GET' && !action, '找不到操作', 404);
     if (post) save.run(JSON.stringify(room),now,code);
+    if (action === 'remove') eraseOldPages();
     const currentIndex = room.players.findIndex(p => p.token === actorToken);
     telemetry.touchPlayer(code, room, currentIndex >= 0 ? currentIndex : index, now);
     const state = snapshot(room, currentIndex >= 0 ? currentIndex : index);
