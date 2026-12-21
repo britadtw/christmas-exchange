@@ -104,6 +104,11 @@ if (/^G-[A-Z0-9]+$/i.test(gaId)) {
   }
 }
 
+// Keep the unmodified guide for aliases and links with invitation parameters.
+const publicGuide = Buffer.from(assets.get('guide.html').body.toString().replace(
+  '<!-- GUIDE_AD -->', () => readFileSync(new URL('./public/guide-ad.html', import.meta.url), 'utf8')
+));
+
 async function payload(req) {
   let size = 0, chunks = [];
   for await (const chunk of req) {
@@ -178,7 +183,8 @@ const server = http.createServer(async (req,res) => {
         routeKind = 'asset';
       }
       // Room invites share the home document; keep them out of search results.
-      return send(200,asset.type,asset.body, url.searchParams.has('room') ? {'X-Robots-Tag':'noindex'} : {});
+      const body = url.pathname === '/guide' && !url.search ? publicGuide : asset.body;
+      return send(200,asset.type,body, url.searchParams.has('room') ? {'X-Robots-Tag':'noindex'} : {});
     }
     if (url.pathname === '/api/health' && req.method === 'GET') {
       routeKind = 'health';

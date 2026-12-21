@@ -20,6 +20,19 @@ async function startServer(t, extraEnv = {}) {
   return 'http://127.0.0.1:' + port;
 }
 
+test('one manual unit between rules and example, never on an invitation, game or admin page', async t => {
+  const origin = await startServer(t, {ADMIN_PASSWORD: 'test-only', GA_MEASUREMENT_ID: ''});
+  const guide = await (await fetch(origin + '/guide')).text();
+  assert.equal(guide.match(/data-ad-slot=/g)?.length, 1);
+  assert.match(guide, /星星躲哪裡[\s\S]*data-ad-slot="5729378243"[\s\S]*<h2>主持範例/);
+  assert.match(guide, /IntersectionObserver/);
+  for (const path of ['/', '/?room=ABC234', '/index.html', '/guide?room=ABC234', '/guide.html', '/admin']) {
+    const response = await fetch(origin + path);
+    if (path.includes('room=')) assert.equal(response.headers.get('x-robots-tag'), 'noindex');
+    assert.doesNotMatch(await response.text(), /adsbygoogle|data-ad-slot|googlesyndication/, path);
+  }
+});
+
 test('admin routes stay hidden (404) when ADMIN_PASSWORD is not configured', async t => {
   const origin = await startServer(t, {ADMIN_PASSWORD: '', GA_MEASUREMENT_ID: ''});
 

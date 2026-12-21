@@ -70,6 +70,8 @@ ADMIN_PASSWORD=your-secret npm start
 
 ## 搜尋與 AI 收錄
 
+正式站只有不帶參數或片段的 `/guide` 在玩法與主持範例之間延遲載入一則手動 AdSense 廣告。版位在 `public/guide-ad.html`，由伺服器組入指南。保持 britad.com 自動廣告關閉。首頁、邀請、遊戲、後台不載入廣告。
+
 - 公開頁：首頁 `/` 與玩法說明 `/guide`（三款玩法規則取自 `public/games.mjs`，加一個 8 人主持範例）。兩頁都有 canonical、Open Graph 與 JSON-LD；首頁的 FAQ 結構化資料必須和頁面上的問答逐字一致，測試會檢查。
 - `/robots.txt`、`/sitemap.xml`、`/llms.txt` 由 `server.mjs` 產生。網址來源為 `PUBLIC_ORIGIN`，未設定時使用 `https://christmas-exchange.britad.com`。
 - 私人路由：帶 `?room=` 的邀請連結與 `/admin` 回傳 `X-Robots-Tag: noindex`，不列入 sitemap。

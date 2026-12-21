@@ -1,0 +1,26 @@
+      <aside class="guide-ad" aria-label="廣告" hidden>
+        <small>廣告</small>
+        <ins class="adsbygoogle" data-ad-client="ca-pub-4436419368682749"
+             data-ad-slot="5729378243" data-full-width-responsive="false"></ins>
+      </aside>
+      <script>
+        (() => {
+          if (location.origin !== 'https://christmas-exchange.britad.com' ||
+              location.search || location.hash || !('IntersectionObserver' in window)) return;
+          const slot = document.querySelector('.guide-ad');
+          slot.hidden = false;
+          const unit = slot.querySelector('ins');
+          const observer = new IntersectionObserver(([entry]) => {
+            if (!entry.isIntersecting || unit.clientWidth < 300) return;
+            observer.disconnect();
+            const loader = document.createElement('script');
+            loader.async = true;
+            loader.crossOrigin = 'anonymous';
+            loader.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' + unit.dataset.adClient;
+            loader.onerror = () => { slot.hidden = true; };
+            loader.onload = () => { (window.adsbygoogle ||= []).push({}); };
+            document.head.append(loader);
+          }, {rootMargin: '240px 0px'});
+          observer.observe(unit);
+        })();
+      </script>
