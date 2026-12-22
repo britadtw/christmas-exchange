@@ -288,6 +288,7 @@ h1 em {
 .hero img {
   width: 92%;
   max-width: 420px;
+  height: auto;
   mix-blend-mode: multiply;
   animation: bob 4.5s ease-in-out infinite;
 }
@@ -1443,3 +1444,5 @@ footer {
   .rail { height: 36px; }
   .credit { display: none; }
 }
+.info blockquote { margin: 8px 0; padding: 12px 16px; border-left: 4px solid var(--red-dark); background: rgba(0, 0, 0, .035); font-size: 15px; }
+.info ul + h2 { margin-top: 26px; }

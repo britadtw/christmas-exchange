@@ -1,5 +1,5 @@
 import http from 'node:http';
-import {randomInt} from 'node:crypto';
+import {createHash, randomInt} from 'node:crypto';
 import {networkInterfaces} from 'node:os';
 import {performance} from 'node:perf_hooks';
 import {readFileSync, mkdirSync} from 'node:fs';
@@ -47,6 +47,8 @@ ${g.steps.map(([name, text]) => `          <li><strong>${escHtml(name)}：</stro
 ${g.rules.map(rule => `          <li>${escHtml(rule)}</li>`).join('\n')}
         </ol>
       </section>`).join('\n\n');
+// Indexable pages and the day their copy last changed. Update the date when the text changes.
+const pages = {'/': ['index.html','2026-12-22'], '/guide': ['guide.html','2026-12-22'], '/themes': ['themes.html','2026-12-22']};
 const textFiles = new Map(Object.entries({
   '/robots.txt': ['text/plain; charset=utf-8', `User-agent: *
 Allow: /
@@ -58,8 +60,7 @@ Sitemap: ${publicOrigin}/sitemap.xml
 `],
   '/sitemap.xml': ['application/xml; charset=utf-8', `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>${publicOrigin}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>
-  <url><loc>${publicOrigin}/guide</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+${Object.entries(pages).map(([path,[,day]]) => `  <url><loc>${publicOrigin}${path}</loc><lastmod>${day}</lastmod></url>`).join('\n')}
 </urlset>
 `],
   '/llms.txt': ['text/plain; charset=utf-8', `# 禮物俱樂部
@@ -80,17 +81,19 @@ Sitemap: ${publicOrigin}/sitemap.xml
 
 - [首頁與開房](${publicOrigin}/): 介紹、開房、輸入房號加入、常見問題
 - [玩法說明](${publicOrigin}/guide): 三款玩法的完整規則與 8 人聚會主持範例
+- [交換禮物主題](${publicOrigin}/themes): 36 個主題、預算怎麼訂、五種抽禮物方式比較、公告範本
 
 ## 作者
 
 - [Brad 又做了個東西](https://portaly.cc/bradmakeitagain): 作者的作品總覽
 `]
 }));
-const types = {'index.html':'text/html; charset=utf-8', 'guide.html':'text/html; charset=utf-8', 'app.mjs':'text/javascript; charset=utf-8','games.mjs':'text/javascript; charset=utf-8','style.css':'text/css; charset=utf-8','reindeer.jpg':'image/jpeg'};
+const types = {'index.html':'text/html; charset=utf-8', 'guide.html':'text/html; charset=utf-8', 'themes.html':'text/html; charset=utf-8', 'app.mjs':'text/javascript; charset=utf-8','games.mjs':'text/javascript; charset=utf-8','style.css':'text/css; charset=utf-8','reindeer.jpg':'image/jpeg','og.jpg':'image/jpeg','icon-192.png':'image/png','favicon.ico':'image/x-icon','indexnow.txt':'text/plain; charset=utf-8'};
 const assets = new Map(Object.entries(types).map(([file,type]) => [file,{type,body:readFileSync(new URL('./public/'+file,import.meta.url))}]));
-for (const file of ['index.html','guide.html']) {
+const styleVersion = createHash('sha1').update(assets.get('style.css').body).digest('hex').slice(0,10);
+for (const file of ['index.html','guide.html','themes.html']) {
   const asset = assets.get(file);
-  asset.body = Buffer.from(asset.body.toString('utf8').replace('__GAMES__', () => guideGames).replaceAll('__ORIGIN__', publicOrigin));
+  asset.body = Buffer.from(asset.body.toString('utf8').replace('/style.css', '/style.css?v=' + styleVersion).replace('__GAMES__', () => guideGames).replaceAll('__ORIGIN__', publicOrigin));
 }
 const adminTypes = {'admin.html':'text/html; charset=utf-8', 'admin.mjs':'text/javascript; charset=utf-8', 'admin.css':'text/css; charset=utf-8'};
 const adminAssets = new Map(Object.entries(adminTypes).map(([file,type]) => [file,{type,body:readFileSync(new URL('./public/'+file,import.meta.url))}]));
@@ -98,11 +101,14 @@ const adminAssets = new Map(Object.entries(adminTypes).map(([file,type]) => [fil
 const gaId = (process.env.GA_MEASUREMENT_ID || '').trim();
 if (/^G-[A-Z0-9]+$/i.test(gaId)) {
   const snippet = `<script async src="https://www.googletagmanager.com/gtag/js?id=${gaId}"></script><script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${gaId}');</script></head>`;
-  for (const file of ['index.html','guide.html']) {
+  for (const file of ['index.html','guide.html','themes.html']) {
     const htmlAsset = assets.get(file);
     htmlAsset.body = Buffer.from(htmlAsset.body.toString('utf8').replace('</head>', snippet));
   }
 }
+
+for (const asset of assets.values()) asset.etag = '"' + createHash('sha1').update(asset.body).digest('hex').slice(0,16) + '"';
+const notFound = `<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>找不到這個頁面｜禮物俱樂部</title><link rel="stylesheet" href="/style.css?v=${styleVersion}"><main><section class="info"><h1>找不到這個頁面</h1><p>連結可能打錯了。</p><p><a class="lead-link" href="/">回首頁開房間 →</a></p></section></main></html>`;
 
 // Keep the unmodified guide for aliases and links with invitation parameters.
 const publicGuide = Buffer.from(assets.get('guide.html').body.toString().replace(
@@ -137,6 +143,8 @@ const server = http.createServer(async (req,res) => {
   try {
     const url = new URL(req.url,'http://localhost');
     pathname = url.pathname;
+    // Link checkers and crawlers send HEAD; Node leaves the body out of the reply.
+    if (req.method === 'HEAD' && !pathname.startsWith('/api/')) req.method = 'GET';
     if (url.pathname === '/admin' || url.pathname === '/admin/' || adminAssets.has(url.pathname.slice(1)) || url.pathname.startsWith('/api/admin/')) {
       routeKind = 'admin';
       demand(telemetry.isConfigured(), '找不到頁面', 404);
@@ -174,13 +182,20 @@ const server = http.createServer(async (req,res) => {
       routeKind = 'asset';
       return send(200, textFile[0], textFile[1], {'Cache-Control':'public, max-age=3600'});
     }
-    const asset = assets.get(url.pathname === '/' ? 'index.html' : url.pathname === '/guide' ? 'guide.html' : url.pathname.slice(1));
+    const asset = assets.get(pages[url.pathname]?.[0] ?? url.pathname.slice(1));
     if (asset && req.method === 'GET') {
-      if (url.pathname === '/' || url.pathname === '/guide') {
+      if (pages[url.pathname]) {
         routeKind = 'page';
         telemetry.recordPageView(req, url);
       } else {
         routeKind = 'asset';
+        if (!asset.type.startsWith('text/html')) {
+          // Versioned styles and images may be kept; scripts are checked on every visit.
+          const keep = url.searchParams.get('v') === styleVersion ? 'public, max-age=31536000, immutable' : asset.type.startsWith('image/') ? 'public, max-age=86400' : 'no-cache';
+          const headers = {ETag: asset.etag, 'Cache-Control': keep};
+          if (req.headers['if-none-match'] === asset.etag) return send(304, asset.type, '', headers);
+          return send(200, asset.type, asset.body, headers);
+        }
       }
       // Room invites share the home document; keep them out of search results.
       const body = url.pathname === '/guide' && !url.search ? publicGuide : asset.body;
@@ -198,6 +213,7 @@ const server = http.createServer(async (req,res) => {
       telemetry.recordQrLoad(req);
       return send(200,'image/svg+xml',renderBoutiqueQrSvg(link,{accent:'#153e38',fg:'#153e38',bg:'#ffffff'}));
     }
+    if (req.method === 'GET' && !url.pathname.startsWith('/api/')) return send(404, 'text/html; charset=utf-8', notFound, {}, '找不到頁面');
     const post = req.method === 'POST';
     const data = post ? await payload(req) : {};
     const now = Date.now();

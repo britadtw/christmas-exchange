@@ -266,7 +266,31 @@ test('public pages are indexable with structured data while room invites stay ou
   assert.match(robots, /Sitemap: https:\/\/gifts\.example\.tw\/sitemap\.xml/);
   const sitemap = await (await fetch(origin + '/sitemap.xml')).text();
   assert.match(sitemap, /<loc>https:\/\/gifts\.example\.tw\/<\/loc>/);
-  assert.match(sitemap, /<loc>https:\/\/gifts\.example\.tw\/guide<\/loc>/);
+  assert.match(sitemap, /<loc>https:\/\/gifts\.example\.tw\/guide<\/loc><lastmod>\d{4}-\d\d-\d\d<\/lastmod>/);
+  assert.match(sitemap, /<loc>https:\/\/gifts\.example\.tw\/themes<\/loc>/);
+  assert.equal(ld['@graph'].find(node => node['@type'] === 'WebSite').name, '禮物俱樂部');
+
+  // The theme list promises 36 ideas; count what is really on the page.
+  const themes = await fetch(origin + '/themes');
+  assert.equal(themes.status, 200);
+  assert.equal(themes.headers.get('x-robots-tag'), null);
+  const themesHtml = await themes.text();
+  const ideas = themesHtml.slice(themesHtml.indexOf('<h2>跟同事交換'), themesHtml.indexOf('<h2>預算怎麼訂'));
+  assert.equal(ideas.match(/<li>/g).length, 36);
+  assert.match(themesHtml, /<link rel="canonical" href="https:\/\/gifts\.example\.tw\/themes">/);
+  assert.doesNotMatch(themesHtml, /__[A-Z]+__|adsbygoogle|data-ad-slot/);
+  for (const html of [homeHtml, guideHtml]) assert.ok(html.includes('href="/themes"'));
+
+  // HEAD answers like GET, static files can be cached, and unknown pages lead back home.
+  for (const path of ['/', '/guide', '/themes', '/robots.txt', '/og.jpg']) assert.equal((await fetch(origin + path, {method: 'HEAD'})).status, 200, path);
+  const style = await fetch(origin + /\/style\.css\?v=\w+/.exec(homeHtml)[0]);
+  assert.match(style.headers.get('cache-control'), /immutable/);
+  assert.equal((await fetch(origin + '/og.jpg', {headers: {'If-None-Match': (await fetch(origin + '/og.jpg')).headers.get('etag')}})).status, 304);
+  assert.equal((await fetch(origin + '/favicon.ico')).headers.get('content-type'), 'image/x-icon');
+  assert.match(await (await fetch(origin + '/indexnow.txt')).text(), /^[a-f0-9]{32}$/);
+  const missing = await fetch(origin + '/nope');
+  assert.equal(missing.status, 404);
+  assert.match(await missing.text(), /name="robots" content="noindex"[\s\S]*href="\/"/);
   assert.doesNotMatch(sitemap, /room=/);
   const llms = await fetch(origin + '/llms.txt');
   assert.equal(llms.status, 200);
