@@ -99,7 +99,11 @@ export function start(room, index, now) {
   openRound(room, now);
 }
 function settle(room, now) {
-  if (room.settings) return settleParty(room);
+  if (room.settings) {
+    settleParty(room);
+    if (room.phase === 'reveal') room.revealedAt = now;
+    return;
+  }
   const n = room.players.length;
   const values = Object.values(room.answers);
   if (room.game === 'sleigh') {
@@ -172,16 +176,22 @@ export function resetRoom(room, index, form = {}) {
   room.offset = 0;
   room.answers = {};
   room.note = '';
-  for (const key of ['deadline','options','result','secret','task','seals','fake','targets','mission','quiz','hunt','previousHeld','bidCounts','priority','treeCounts','held','routes','clues','stars','gains','scores','order','riddleDeck','usedCodes','wishHits','wishes']) {
+  for (const key of ['deadline','options','result','secret','task','seals','fake','targets','mission','quiz','hunt','previousHeld','bidCounts','priority','treeCounts','held','routes','clues','stars','gains','scores','order','riddleDeck','usedCodes','wishHits','wishes','revealedAt']) {
     delete room[key];
   }
   for (const p of room.players) {
     delete p.wish;
   }
 }
-export function nextRound(room,index,round,now) {
-  demand(index===0,'請等主持人翻開下一輪',403);
+// Between rounds, a host who has not been heard from for this long no longer holds up the party.
+// The wait also runs from the reveal, so everyone has time to read the result.
+export const HOST_AWAY_MS = 30000;
+export function hostAway(room, hostSeenAt, now, limit = HOST_AWAY_MS) {
+  return room.phase === 'reveal' && now - Math.max(hostSeenAt, room.revealedAt ?? 0) >= limit;
+}
+export function nextRound(room,index,round,now,away=false) {
   demand(room.phase==='reveal' && room.round===round,'本輪已翻頁',409);
+  demand(index===0 || away,'請等主持人翻開下一輪',403);
   openPartyRound(room,now);
 }
 export function issuePass(room,index,giftNumber,now) {

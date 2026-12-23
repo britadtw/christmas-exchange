@@ -8,7 +8,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {renderBoutiqueQrSvg} from './qr.mjs';
 import {createTelemetry} from './telemetry.mjs';
 import {games} from './public/games.mjs';
-import {answer, advance, createRoom, demand, join, issuePass, nextRound, recover, removePlayer, resetRoom, setWish, snapshot, start, upgradeRoom} from './game.mjs';
+import {answer, advance, createRoom, demand, hostAway, HOST_AWAY_MS, join, issuePass, nextRound, recover, removePlayer, resetRoom, setWish, snapshot, start, upgradeRoom} from './game.mjs';
 
 const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const dir = new URL('./data/', import.meta.url);
@@ -19,19 +19,24 @@ db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA secure_de
 db.exec('CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, state TEXT NOT NULL, touched INTEGER NOT NULL)');
 const telemetry = createTelemetry({db, dbPath, adminPassword: process.env.ADMIN_PASSWORD});
 const ping = db.prepare('SELECT 1 AS ok');
-const read = db.prepare('SELECT state FROM rooms WHERE code=?');
+const read = db.prepare('SELECT state, touched FROM rooms WHERE code=?');
 const insert = db.prepare('INSERT INTO rooms VALUES (?,?,?)');
 const save = db.prepare('UPDATE rooms SET state=?, touched=? WHERE code=?');
-const expire = db.prepare('DELETE FROM rooms WHERE touched < ?');
+const touch = db.prepare('UPDATE rooms SET touched=? WHERE code=?');
+// People open a room days before the party, so one still waiting to start is kept longer than one already played.
+const day = 86400000, waitingDays = 14, playedDays = 7;
+const expire = db.prepare("DELETE FROM rooms WHERE touched < ? OR (touched < ? AND CASE WHEN json_valid(state) THEN json_extract(state,'$.phase') END IS NOT 'lobby')");
 // secure_delete zeroes freed space in the database file; the write-ahead log still holds old copies
 // of every changed page until it is checkpointed and truncated.
 const eraseOldPages = () => db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
 function expireRooms(now) {
-  expire.run(now - 7 * 86400000);
+  expire.run(now - waitingDays * day, now - playedDays * day);
   eraseOldPages();
 }
 expireRooms(Date.now());
 setInterval(() => expireRooms(Date.now()), 3600000).unref();
+const awayMs = Number(process.env.HOST_AWAY_MS) || HOST_AWAY_MS;
+const startedAt = Date.now(); // who is online is only kept in memory: after a restart, count from here
 const publicOrigin = (process.env.PUBLIC_ORIGIN || 'https://christmas-exchange.britad.com').trim().replace(/\/+$/,'');
 const escHtml = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Guide copy is rendered from the same game definitions the app uses, so the public rules cannot drift.
@@ -48,7 +53,7 @@ ${g.rules.map(rule => `          <li>${escHtml(rule)}</li>`).join('\n')}
         </ol>
       </section>`).join('\n\n');
 // Indexable pages and the day their copy last changed. Update the date when the text changes.
-const pages = {'/': ['index.html','2026-12-22'], '/guide': ['guide.html','2026-12-22'], '/themes': ['themes.html','2026-12-22']};
+const pages = {'/': ['index.html','2026-12-23'], '/guide': ['guide.html','2026-12-23'], '/themes': ['themes.html','2026-12-22']};
 const textFiles = new Map(Object.entries({
   '/robots.txt': ['text/plain; charset=utf-8', `User-agent: *
 Allow: /
@@ -74,7 +79,7 @@ ${Object.entries(pages).map(([path,[,day]]) => `  <url><loc>${publicOrigin}${pat
 - 回合：預設 3 輪、每輪最多 75 秒；可設定 1～18 輪、每輪 30～180 秒。
 - 玩法：${Object.values(games).map(g => `${g.title}（${g.tagline}）`).join('、')}。
 - 費用：免費。
-- 資料：超過七天沒有操作的房間會被清除，不需要電話或 Email。
+- 資料：還沒開始的房間保留 14 天，開始後保留 7 天，期間有人回到房間就重新計算；到期自動清除。不需要電話或 Email。
 - 語言：繁體中文（台灣）。
 
 ## 頁面
@@ -253,6 +258,9 @@ const server = http.createServer(async (req,res) => {
     const index = room.players.findIndex(p => req.headers.authorization === 'Bearer '+p.token);
     demand(index >= 0, '請先加入房間', 401);
     const actorToken = room.players[index].token;
+    let touched = post || advanced || upgraded ? now : row.touched;
+    if (now - touched > day) touch.run(touched = now, code);
+    const hostIsAway = () => hostAway(room, Math.max(startedAt, telemetry.lastSeen(code, room.players[0].giftNumber)), now, awayMs);
     if (post && action === 'remove') {
       const leaving = room.players[index].giftNumber === data.giftNumber;
       removePlayer(room,index,data.giftNumber);
@@ -271,7 +279,7 @@ const server = http.createServer(async (req,res) => {
       telemetry.touchPlayer(code, room, index, now);
       return json({pass});
     } else if (post && action==='next') {
-      nextRound(room,index,data.round,now);
+      nextRound(room,index,data.round,now,hostIsAway());
       telemetry.onPhaseUpdated(code, room, now);
     } else if (post && action === 'start') {
       start(room,index,now);
@@ -292,6 +300,9 @@ const server = http.createServer(async (req,res) => {
     const currentIndex = room.players.findIndex(p => p.token === actorToken);
     telemetry.touchPlayer(code, room, currentIndex >= 0 ? currentIndex : index, now);
     const state = snapshot(room, currentIndex >= 0 ? currentIndex : index);
+    if (room.phase === 'reveal') state.hostAway = hostIsAway();
+    // The last whole day (Taipei time) the room is certain to be there
+    if (room.phase === 'lobby') state.keepUntil = new Date(touched + (waitingDays - 1) * day + 8 * 3600000).toISOString().slice(0, 10);
     if (['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)) {
       const ip = Object.values(networkInterfaces()).flat().find(v => v.family === 'IPv4' && !v.internal);
       if (ip) state.lanOrigin = 'http://'+ip.address+':'+server.address().port;

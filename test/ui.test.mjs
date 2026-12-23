@@ -162,4 +162,52 @@ test('UI refreshes prize after missing a full game and preserves in-progress ans
   assert.equal(getEl('digitTen').textContent, 7);
   assert.equal(getEl('digitOne').textContent, 3);
   assert.match(roomHtml, /目前已鎖定 04 號/);
+
+  // A poll that never comes back neither freezes the countdown nor holds up the answer
+  const tick = intervals[0];
+  const calls = [];
+  let postFailures = 1;
+  const answered = globalThis.fetch;
+  currentRoom.deadline = Date.now() + 60000;
+  listeners.get('visibilitychange')();
+  await new Promise(r => setTimeout(r, 20));
+  globalThis.fetch = (url, opts) => new Promise((resolve, reject) => {
+    calls.push(opts.method);
+    opts.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+    if (opts.method === 'GET') return;
+    if (postFailures-- > 0) return reject(new TypeError('Failed to fetch'));
+    const {round, value} = JSON.parse(opts.body);
+    answer(currentRoom, viewerIndex, {round, value}, Date.now());
+    resolve(answered(url, opts));
+  });
+  tick();
+  assert.deepEqual(calls, ['GET']);
+  const realNow = Date.now;
+  Date.now = () => realNow() + 20000;
+  getEl('timerText').textContent = '';
+  tick();
+  Date.now = realNow;
+  assert.match(getEl('timerText').textContent, /剩 (39|40) 秒/);
+  assert.deepEqual(calls, ['GET'], 'the stuck poll is still the only request');
+
+  getEl('guess').elements.value.value = '42';
+  getEl('guess').onsubmit({preventDefault() {}});
+  await new Promise(r => setTimeout(r, 80));
+  assert.deepEqual(calls, ['GET', 'POST', 'POST'], 'the answer goes out at once and is sent again after a network failure');
+  assert.equal(currentRoom.answers[viewerIndex], 42);
+  assert.match(roomHtml, /已鎖定本輪選擇/);
+  assert.doesNotMatch(getEl('error').textContent, /[A-Za-z]/);
+
+  // Between rounds a guest gets the button only while the host is away
+  globalThis.fetch = async () => ({ok: true, status: 200, json: async () => ({...snapshot(currentRoom, viewerIndex), hostAway: away})});
+  let away = false;
+  advance(currentRoom, currentRoom.deadline);
+  tick();
+  await new Promise(r => setTimeout(r, 20));
+  assert.match(roomHtml, /等待主持人開啟下一輪/);
+  assert.doesNotMatch(roomHtml, /data-next/);
+  away = true;
+  tick();
+  await new Promise(r => setTimeout(r, 20));
+  assert.match(roomHtml, /data-next/);
 });

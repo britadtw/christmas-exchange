@@ -405,6 +405,10 @@ export function createTelemetry({db, dbPath = ':memory:', adminPassword = ''}) {
     stmts.upsertDaily.run(day, 0, 0, 0, 1, 0);
   }
 
+  function lastSeen(code, giftNumber) {
+    return presence.get(code)?.get(giftNumber) || 0;
+  }
+
   function touchPlayer(code, room, playerIndex, now = Date.now()) {
     const player = room.players?.[playerIndex];
     if (!player) return;
@@ -934,6 +938,7 @@ export function createTelemetry({db, dbPath = ':memory:', adminPassword = ''}) {
     recordPageView,
     recordQrLoad,
     touchPlayer,
+    lastSeen,
     onRoomCreated,
     onRoomJoined,
     onPlayerRemoved,

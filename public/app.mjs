@@ -206,13 +206,21 @@ byId('create').onclick = () => { sfx('tap'); setup('create', 'sleigh'); };
 byId('enter').onclick = () => { sfx('tap'); setup('lookup'); };
 byId('switchEntry').onclick = () => { sfx('tap'); setup(mode === 'join' ? 'recover' : 'join'); };
 
-async function api(path, body) {
-  const res = await fetch(path, {
-    method: body ? 'POST' : 'GET',
-    headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + (token || '')},
-    body: body && JSON.stringify(body)
-  });
-  const data = await res.json();
+// Errors from the game carry a status. Without one, the request never got a usable answer.
+async function api(path, body, {timeout, controller = new AbortController()} = {}) {
+  const timer = timeout && setTimeout(() => controller.abort(), timeout);
+  let res, data;
+  try {
+    res = await fetch(path, {
+      method: body ? 'POST' : 'GET',
+      headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + (token || '')},
+      body: body && JSON.stringify(body),
+      signal: controller.signal
+    });
+    data = await res.json();
+  } catch {
+    throw new Error('連線不穩，請再試一次');
+  } finally { clearTimeout(timer); }
   if (!res.ok) throw Object.assign(new Error(data.error), {status: res.status});
   return data;
 }
@@ -590,7 +598,9 @@ function partyPanel(s) {
     if (s.phase === 'reveal') {
       content += s.me === 0
         ? '<button class="btn-lg btn-red full-btn" data-next>🚀 大家都準備好了，進入下一輪 →</button>'
-        : '<p class="badge pine">⏳ 等待主持人開啟下一輪…</p>';
+        : s.hostAway
+          ? '<p>主持人暫時沒有回應。大家都看完結果後，由你幫忙翻頁也可以。</p><button class="btn-lg btn-red full-btn" data-next>🚀 幫大家進入下一輪 →</button>'
+          : '<p class="badge pine">⏳ 等待主持人開啟下一輪…</p>';
     }
     if (s.order) {
       const unit = unitOf(s);
@@ -821,6 +831,7 @@ function draw(s) {
               '<button type="button" class="secondary" data-copy-invite>📋 複製邀請連結</button>' +
             '</div>' +
             '<div role="status" id="copyStatus"></div>' +
+            (s.keepUntil ? '<small>🗓️ 房間至少保留到 ' + s.keepUntil.split('-').slice(1).map(Number).join(' 月 ') + ' 日，期間有人回來就會自動延長</small>' : '') +
           '</div>' +
         '</div>' +
         wishWidget(s) +
@@ -865,14 +876,23 @@ function draw(s) {
   updateLiveProgress(s);
 }
 
+// One stuck request must not hold up the next one, or an answer waiting to be sent.
+const pollTimeout = 5000, actTimeout = 6000;
+let poll, pollOffline = false;
 async function refresh() {
   if (!token || busy) return;
   busy = true;
+  const controller = poll = new AbortController();
   try {
-    draw(await api('/api/rooms/' + roomCode));
+    const latest = await api('/api/rooms/' + roomCode, null, {timeout: pollTimeout, controller});
+    if (pollOffline) showToast('');
+    pollOffline = false;
+    draw(latest);
   } catch (e) {
+    if (controller.replaced) return;
     if (e.status === 401 || e.status === 404) { forgetSeat(); setup('join'); }
-    displayError(e);
+    pollOffline = !e.status;
+    displayError(e.status ? e : new Error('連線中斷，正在重新連線…'));
   } finally { busy = false; }
 }
 
@@ -889,10 +909,12 @@ let acting = false;
 async function act(action, data) {
   if (acting) return;
   acting = true;
+  if (poll) { poll.replaced = true; poll.abort(); }
   while (busy) await new Promise(resolve => setTimeout(resolve, 30));
   busy = true;
+  let outdated = false;
   try {
-    const updated = await api('/api/rooms/' + roomCode + '/' + action, data);
+    const updated = await send(action, data);
     if (action === 'answer' || action === 'wish') sfx('lock');
     if (action === 'pass') {
       byId('ticketFor').textContent = '請當面交給 ' + num(data.giftNumber) + ' 號禮物的主人：';
@@ -908,10 +930,26 @@ async function act(action, data) {
       draw(updated);
     }
   } catch (e) {
-    displayError(e);
+    outdated = e.outdated;
+    if (!outdated) displayError(e);
   } finally {
     busy = false;
     acting = false;
+  }
+  if (outdated) await refresh();
+}
+
+// The server keeps the first answer of a round, so sending the same one again is safe.
+async function send(action, data) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await api('/api/rooms/' + roomCode + '/' + action, data, {timeout: actTimeout});
+    } catch (e) {
+      // Already done: an earlier try got through, or someone else turned the page first
+      if (e.status === 409 && (action === 'next' || attempt > 1)) e.outdated = true;
+      if (e.status || action !== 'answer' || attempt === 3) throw e;
+      showToast('連線不穩，正在重新送出…');
+    }
   }
 }
 
@@ -974,5 +1012,7 @@ document.addEventListener('visibilitychange', () => {
 let pollTicks = 0;
 setInterval(() => {
   pollTicks++;
+  // Keep the countdown moving even when no answer comes back from the server
+  if (state && !document.hidden) updateLiveProgress(state);
   if (!acting && !document.hidden && token && (state?.phase !== 'done' || pollTicks % 2 === 0)) refresh();
 }, 1000);
