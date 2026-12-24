@@ -985,6 +985,15 @@ legend { font-weight: 900; padding: 0 6px; }
   color: var(--pine);
 }
 
+.entry-note {
+  margin: 0 0 16px;
+  padding: 12px 15px;
+  background: var(--gold-soft);
+  border: 2px solid var(--gold);
+  border-radius: 14px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
 .sticky-submit {
   margin-top: 6px;
 }

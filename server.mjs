@@ -8,7 +8,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {renderBoutiqueQrSvg} from './qr.mjs';
 import {createTelemetry} from './telemetry.mjs';
 import {games} from './public/games.mjs';
-import {answer, advance, createRoom, demand, hostAway, HOST_AWAY_MS, join, issuePass, nextRound, recover, removePlayer, resetRoom, setWish, snapshot, start, upgradeRoom} from './game.mjs';
+import {answer, advance, createRoom, demand, door, hostAway, HOST_AWAY_MS, join, issuePass, nextRound, recover, removePlayer, resetRoom, setWish, snapshot, start, upgradeRoom} from './game.mjs';
 
 const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const dir = new URL('./data/', import.meta.url);
@@ -243,6 +243,8 @@ const server = http.createServer(async (req,res) => {
     const advanced = advance(room, now);
     if (advanced || upgraded) save.run(JSON.stringify(room),now,code);
     if (advanced) telemetry.onRoundSettled(code, room, 'timeout', now);
+    // Asked before anyone fills in the join form; looking does not keep a room alive
+    if (!post && !action && url.searchParams.has('door')) return json({door: door(room)});
     if (post && (action === 'join' || action === 'recover')) {
       const seats = room.players.length;
       const token = action === 'join' ? join(room,data) : recover(room,data.recoveryCode);

@@ -138,7 +138,7 @@ function stepCards(id) {
   ).join('') + '</div>';
 }
 
-function setup(next, selected = game) {
+function setup(next, selected = game, note = '') {
   mode = next;
   game = selected;
   show('setup');
@@ -158,7 +158,8 @@ function setup(next, selected = game) {
   byId('setupTitle').textContent = titles[mode];
   byId('settings').hidden = mode !== 'create';
   byId('settings').disabled = mode !== 'create';
-  byId('guide').innerHTML = mode === 'create' ? stepCards(game) + guide(game, false) : '';
+  byId('guide').innerHTML = mode === 'create' ? stepCards(game) + guide(game, false)
+    : note ? '<p class="entry-note" role="alert">' + html(note) + '</p>' : '';
 
   const showProfile = ['create', 'join'].includes(mode);
   byId('avatarField').hidden = !showProfile;
@@ -204,7 +205,12 @@ byId('back').onclick = () => {
 };
 byId('create').onclick = () => { sfx('tap'); setup('create', 'sleigh'); };
 byId('enter').onclick = () => { sfx('tap'); setup('lookup'); };
-byId('switchEntry').onclick = () => { sfx('tap'); setup(mode === 'join' ? 'recover' : 'join'); };
+byId('switchEntry').onclick = () => {
+  sfx('tap');
+  if (mode === 'join') return setup('recover');
+  setup('join');
+  knock();
+};
 
 // Errors from the game carry a status. Without one, the request never got a usable answer.
 async function api(path, body, {timeout, controller = new AbortController()} = {}) {
@@ -240,6 +246,39 @@ function joinKey() {
   return key;
 }
 
+// Is there such a room, and can someone new still sit down? 'open', 'started', 'full' or 'missing'
+async function askDoor(code) {
+  if (!/^[A-Z0-9]{6}$/.test(code)) return 'missing';
+  try {
+    return (await api('/api/rooms/' + code + '?door', null, {timeout: actTimeout})).door;
+  } catch (e) {
+    if (e.status === 404) return 'missing';
+    if (e.status === 401) return 'open'; // a server without this check: the room is there
+    throw e;
+  }
+}
+
+function enterBy(door) {
+  if (door === 'missing') {
+    setup('lookup', game, '找不到房間「' + roomCode.slice(0, 12) + '」。請跟主持人核對房號，房間也可能已經關閉。' +
+      (/[01OI]/.test(roomCode) ? '房號裡不會有 0、O、1、I，可能是看錯了。' : ''));
+    byId('entry').elements.code.select();
+  } else if (door === 'open' || localStorage.getItem('gift-join-' + roomCode)) {
+    // An unfinished join may already have a seat here, and only the join form can claim it
+    if (mode !== 'join') setup('join');
+  } else {
+    setup('recover', game, (door === 'full' ? '這個房間已經滿了，要有人退出才能加入。' : '這一場已經開始，要等主持人開下一局才能加入。') +
+      '如果你已經有座位、只是換了手機，請輸入回席碼或復原碼。');
+  }
+}
+
+// The join form is already on screen; replace it only if it cannot be used.
+async function knock() {
+  const code = roomCode;
+  const door = await askDoor(code).catch(() => 'open'); // offline: joining will say so
+  if (!busy && !token && mode === 'join' && roomCode === code) enterBy(door);
+}
+
 byId('entry').onsubmit = async event => {
   event.preventDefault();
   if (busy) return;
@@ -249,7 +288,12 @@ byId('entry').onsubmit = async event => {
     if (mode === 'lookup') {
       roomCode = form.code.toUpperCase();
       token = localStorage.getItem('gift-' + roomCode);
-      if (!token) { setup('join'); return; }
+      if (!token) {
+        const button = byId('submitEntry'), label = button.textContent;
+        button.textContent = '🔎 確認房號中…';
+        try { return enterBy(await askDoor(roomCode)); }
+        finally { if (mode === 'lookup') button.textContent = label; }
+      }
       history.replaceState(null, '', '/?room=' + roomCode);
       show('room');
     } else {
@@ -263,7 +307,10 @@ byId('entry').onsubmit = async event => {
       sfx('lock');
       show('room');
     }
-  } catch (e) { displayError(e); }
+  } catch (e) {
+    if (e.status === 404 && mode !== 'create') enterBy('missing');
+    else displayError(e);
+  }
   finally { busy = false; }
   if (token) await refresh();
 };
@@ -919,10 +966,13 @@ async function refresh() {
     draw(latest);
   } catch (e) {
     if (controller.replaced) return;
-    if (e.status === 401 || e.status === 404) { forgetSeat(); setup('join'); }
     pollOffline = !e.status;
-    displayError(e.status ? e : new Error('連線中斷，正在重新連線…'));
+    if (e.status === 401 || e.status === 404) forgetSeat();
+    if (e.status === 401) setup('join');
+    if (e.status === 404) enterBy('missing');
+    else displayError(e.status ? e : new Error('連線中斷，正在重新連線…'));
   } finally { busy = false; }
+  if (!token && mode === 'join') knock(); // the seat is gone; the game may have started without us
 }
 
 function forgetSeat() {
@@ -1039,7 +1089,7 @@ byId('room').onclick = e => {
 };
 
 if (token && roomCode) { show('room'); refresh(); }
-else if (roomCode) setup('join');
+else if (roomCode) { setup('join'); knock(); }
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && !acting && token) refresh();
 });

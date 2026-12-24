@@ -293,4 +293,49 @@ test('UI refreshes prize after missing a full game and preserves in-progress ans
       assert.deepEqual([stopped, search.blurred], [1, 1], 'the done key closes the keyboard without sending');
     }
   }
+
+  // Entering a code: the server is asked before the join form asks for a name
+  const asked2 = [];
+  let reply;
+  globalThis.fetch = async (url, opts) => {
+    asked2.push(opts.method + ' ' + url);
+    if (!reply) throw new TypeError('Failed to fetch');
+    return {ok: reply[0] === 200, status: reply[0], json: async () => reply[1]};
+  };
+  const entry = getEl('entry'), guide = getEl('guide'), title = getEl('setupTitle');
+  const lookup = async (code, answer) => {
+    getEl('back').onclick();
+    getEl('enter').onclick();
+    asked2.length = 0;
+    reply = answer;
+    globalThis.FormData = class { *[Symbol.iterator]() { yield ['code', code]; } };
+    await entry.onsubmit({preventDefault() {}, target: entry});
+  };
+  await lookup('abc234', [200, {door: 'open'}]);
+  assert.deepEqual(asked2, ['GET /api/rooms/ABC234?door']);
+  assert.match(title.textContent, /加入交換禮物房間/);
+  assert.equal(guide.innerHTML, '');
+  await lookup('abc234', [401, {error: '請先加入房間'}]);
+  assert.match(title.textContent, /加入交換禮物房間/, 'a server without the check still lets people in');
+  await lookup('ZZZZZ9', [404, {error: '找不到這個房間，請確認房號'}]);
+  assert.match(title.textContent, /輸入房號/);
+  assert.match(guide.innerHTML, /找不到房間「ZZZZZ9」/);
+  assert.doesNotMatch(guide.innerHTML, /不會有 0/);
+  assert.equal(entry.elements.code.readOnly, false);
+  await lookup('ABC0O1', [404, {error: '找不到這個房間，請確認房號'}]);
+  assert.match(guide.innerHTML, /不會有 0、O、1、I/);
+  for (const [door, words] of [['started', /已經開始/], ['full', /已經滿了/]]) {
+    await lookup('ABC234', [200, {door}]);
+    assert.match(title.textContent, /回到原座位/);
+    assert.match(guide.innerHTML, words);
+    // A join that never heard back may already have a seat, so it keeps the form that can claim it
+    storage.set('gift-join-ABC234', 'ab'.repeat(16));
+    await lookup('ABC234', [200, {door}]);
+    assert.match(title.textContent, /加入交換禮物房間/);
+    storage.delete('gift-join-ABC234');
+  }
+  await lookup('ABC234', null);
+  assert.match(title.textContent, /輸入房號/);
+  assert.match(getEl('error').textContent, /連線不穩/);
+  assert.match(getEl('submitEntry').textContent, /下一步/);
 });

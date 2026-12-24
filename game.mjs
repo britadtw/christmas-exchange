@@ -63,14 +63,20 @@ export function removePlayer(room, actor, giftNumber) {
   demand(actor === 0 || actor === target, '只有主持人可以移除其他玩家', 403);
   room.players.splice(target, 1);
 }
+// Whether someone new can still sit down: 'open', 'started' or 'full'
+export function door(room) {
+  if (room.phase !== 'lobby') return 'started';
+  return room.players.length < (room.settings?.capacity ?? 25) ? 'open' : 'full';
+}
 // A phone picks a random joinKey and repeats it until it hears back. If the seat was given out but the
 // reply got lost, the same key returns that seat instead of leaving it empty with the name taken.
 export function join(room, form) {
   const joinKey = typeof form.joinKey === 'string' && /^[a-f0-9]{32}$/.test(form.joinKey) ? form.joinKey : undefined;
   const seated = joinKey && room.players.find(p => p.joinKey === joinKey);
-  if (seated && room.phase !== 'lobby') return seated.token;
-  demand(room.phase === 'lobby', '這一場已經開始', 409);
-  demand(seated || room.players.length < (room.settings?.capacity ?? 25), '房間已滿', 409);
+  const entry = door(room);
+  if (seated && entry === 'started') return seated.token;
+  demand(entry !== 'started', '這一場已經開始', 409);
+  demand(seated || entry === 'open', '房間已滿', 409);
   const name = field(form.name, 16);
   demand(!room.players.some(p => p !== seated && p.name === name), '暱稱已有人使用，換一個試試', 409);
   if (seated) {

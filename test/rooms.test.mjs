@@ -25,6 +25,9 @@ test('25 independent HTTP clients can join, vote and recover their own results',
   assert.equal(qr.status,200);
   const path='/api/rooms/'+host.data.code;
   const hostLobby = await request(path,null,host.data.token);
+  assert.deepEqual(await request(path+'?door'),{status:200,data:{door:'open'}});
+  assert.equal((await request('/api/rooms/ZZZZZ9?door')).status,404);
+  assert.equal((await request(path)).status,401);
   const temporary = await request(path+'/join',{name:'temporary',hint:'silver'});
   const temporaryView = await request(path,null,temporary.data.token);
   const removed = await request(path+'/remove',{giftNumber:temporaryView.data.players[1].giftNumber},host.data.token);
@@ -35,9 +38,11 @@ test('25 independent HTTP clients can join, vote and recover their own results',
   const guests=await Promise.all(Array.from({length:24},(_,i)=>request(path+'/join',{name:'guest'+i,hint:'gold'})));
   assert.ok(guests.every(g=>g.status===200));
   assert.equal((await request(path+'/join',{name:'extra',hint:'big'})).status,409);
+  assert.deepEqual(await request(path+'?door'),{status:200,data:{door:'full'}});
   const tokens=[host,...guests].map(g=>g.data.token);
   assert.equal((await request(path+'/start',{},tokens[2])).status,403);
   assert.equal((await request(path+'/start',{},tokens[0])).status,200);
+  assert.deepEqual(await request(path+'?door'),{status:200,data:{door:'started'}});
   const roster=(await request(path,null,tokens[0])).data.players;
   for(let round=1;round<=3;round++){
     if(round>1) assert.equal((await request(path+'/next',{round:round-1},tokens[0])).status,200);
