@@ -164,7 +164,7 @@ const server = http.createServer(async (req,res) => {
       }
       const now = Date.now();
       if (url.pathname === '/api/admin/session' && req.method === 'GET') {
-        return json({authenticated: telemetry.isAuthenticated(req, now)}, adminHeaders);
+        return json({authenticated: telemetry.authorize(req, now).ok}, adminHeaders);
       }
       if (url.pathname === '/api/admin/login' && req.method === 'POST') {
         const data = await payload(req);
@@ -177,7 +177,8 @@ const server = http.createServer(async (req,res) => {
         return json({ok: true}, {...adminHeaders, 'Set-Cookie': clearCookie});
       }
       if (url.pathname === '/api/admin/stats' && req.method === 'GET') {
-        demand(telemetry.isAuthenticated(req, now), '請先登入管理後台', 401);
+        const access = telemetry.authorize(req, now);
+        demand(access.ok, access.error, access.status);
         return json(telemetry.getDashboardStats(now), adminHeaders);
       }
       demand(false, '找不到頁面', 404);

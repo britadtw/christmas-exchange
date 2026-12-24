@@ -1,11 +1,13 @@
 import {createHash, randomBytes, timingSafeEqual} from 'node:crypto';
 import {statSync} from 'node:fs';
+import {isIPv6} from 'node:net';
 
 const TZ_OFFSET_MS = 8 * 3600000; // Asia/Taipei (UTC+8)
 const ONLINE_WINDOW_MS = 12000;
 const SESSION_TTL_MS = 7 * 86400000;
 const LOGIN_WINDOW_MS = 10 * 60000;
-const LOGIN_MAX_ATTEMPTS = 5;
+const LOGIN_MAX_ATTEMPTS = 5; // wrong passwords per visitor and window
+const LOGIN_MAX_TOTAL = 100; // and from everyone together, so changing address does not buy more
 
 const BOT_RE = /bot|spider|crawler|slurp|uptimerobot|uptime-kuma|host-health|curl\/|wget\/|python-requests|go-http-client|headlesschrome|lighthouse|facebookexternalhit|facebot|twitterbot|telegrambot|discordbot|whatsapp|line-poker|preview/i;
 
@@ -36,6 +38,19 @@ export function clientIp(req) {
   const xff = req.headers['x-forwarded-for'];
   if (typeof xff === 'string' && xff.trim()) return xff.split(',')[0].trim();
   return remote || '0.0.0.0';
+}
+
+// One visitor = one IPv4 address, or one IPv6 /64 (a single home can use every address inside it).
+export function visitorNetwork(address) {
+  const ip = String(address || '').trim().toLowerCase();
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(ip);
+  if (mapped) return mapped[1];
+  if (!isIPv6(ip)) return ip || 'unknown';
+  const [head, tail] = ip.split('%')[0].split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const groups = tail === undefined ? left : [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right];
+  return groups.slice(0, 4).map(g => parseInt(g, 16).toString(16)).join(':');
 }
 
 export function classifyVisit(req, url) {
@@ -295,7 +310,8 @@ export function createTelemetry({db, dbPath = ':memory:', adminPassword = ''}) {
   const clientErrorCounts = new Map(); // "status message" -> count
   const recentServerErrors = []; // [{ at, method, path, message }]
   const adminSessions = new Map(); // token -> expiresAt
-  const loginFailures = new Map(); // ip -> { count, resetAt }
+  const loginFailures = new Map(); // visitor network -> wrong passwords in this window
+  let loginTotal = 0, loginResetAt = 0;
   let lastPruneDay = '';
 
   function saltForDay(day, now) {
@@ -535,37 +551,50 @@ export function createTelemetry({db, dbPath = ':memory:', adminPassword = ''}) {
     return timingSafeEqual(digestSecret(candidate), passwordDigest);
   }
 
-  function isAuthenticated(req, now = Date.now()) {
-    if (!passwordDigest) return false;
-    const auth = String(req.headers.authorization || '');
-    if (auth.startsWith('Bearer ') && checkPassword(auth.slice(7).trim())) return true;
-    const cookies = parseCookies(req.headers.cookie);
-    const token = cookies.admin_session;
-    if (!token) return false;
-    const exp = adminSessions.get(token);
-    if (!exp) return false;
-    if (exp <= now) {
-      adminSessions.delete(token);
-      return false;
+  // Every way of offering the password goes through here, so all of them share one limit.
+  // Once over the limit even the right password is refused, or the reply would confirm a guess.
+  function tryPassword(req, candidate, now) {
+    if (now >= loginResetAt) {
+      loginFailures.clear();
+      loginTotal = 0;
     }
-    return true;
+    const visitor = visitorNetwork(clientIp(req));
+    const failed = loginFailures.get(visitor) || 0;
+    if (failed >= LOGIN_MAX_ATTEMPTS || loginTotal >= LOGIN_MAX_TOTAL) {
+      return {ok: false, status: 429, error: `嘗試次數過多，請於 ${Math.ceil((loginResetAt - now) / 1000)} 秒後再試`};
+    }
+    if (checkPassword(candidate)) {
+      loginFailures.delete(visitor);
+      return {ok: true};
+    }
+    if (!loginTotal) loginResetAt = now + LOGIN_WINDOW_MS;
+    loginTotal++;
+    loginFailures.set(visitor, failed + 1);
+    return {ok: false, status: 401, error: '管理員密碼錯誤'};
+  }
+
+  function hasSession(req, now) {
+    const token = parseCookies(req.headers.cookie).admin_session;
+    const exp = token && adminSessions.get(token);
+    if (!exp) return false;
+    if (exp > now) return true;
+    adminSessions.delete(token);
+    return false;
+  }
+
+  // Someone already signed in is never held up by wrong guesses made elsewhere.
+  function authorize(req, now = Date.now()) {
+    if (!passwordDigest) return {ok: false, status: 404, error: '找不到頁面'};
+    if (hasSession(req, now)) return {ok: true};
+    const auth = String(req.headers.authorization || '');
+    if (auth.startsWith('Bearer ')) return tryPassword(req, auth.slice(7).trim(), now);
+    return {ok: false, status: 401, error: '請先登入管理後台'};
   }
 
   function login(req, password, now = Date.now()) {
     if (!passwordDigest) return {ok: false, status: 404, error: '找不到頁面'};
-    const ip = clientIp(req);
-    const record = loginFailures.get(ip);
-    if (record && record.resetAt > now && record.count >= LOGIN_MAX_ATTEMPTS) {
-      const waitSec = Math.ceil((record.resetAt - now) / 1000);
-      return {ok: false, status: 429, error: `嘗試次數過多，請於 ${waitSec} 秒後再試`};
-    }
-    if (!checkPassword(String(password || ''))) {
-      const active = record && record.resetAt > now ? record : {count: 0, resetAt: now + LOGIN_WINDOW_MS};
-      active.count++;
-      loginFailures.set(ip, active);
-      return {ok: false, status: 401, error: '管理員密碼錯誤'};
-    }
-    loginFailures.delete(ip);
+    const result = tryPassword(req, String(password || ''), now);
+    if (!result.ok) return result;
     for (const [t, exp] of adminSessions) if (exp <= now) adminSessions.delete(t);
     const sessionToken = randomBytes(32).toString('hex');
     adminSessions.set(sessionToken, now + SESSION_TTL_MS);
@@ -931,7 +960,7 @@ export function createTelemetry({db, dbPath = ':memory:', adminPassword = ''}) {
 
   return {
     isConfigured,
-    isAuthenticated,
+    authorize,
     login,
     logout,
     recordRequestMetric,

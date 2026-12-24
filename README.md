@@ -72,6 +72,8 @@ ADMIN_PASSWORD=your-secret npm start
 
 線上環境於 GitHub Repo Secrets 設定 `ADMIN_PASSWORD` 後部署即可啟用；若需同時串接 Google Analytics 4，可另外在 Repo Variables 設定 `GA_MEASUREMENT_ID`（如 `G-XXXXXXXXXX`）。亦可使用 `Authorization: Bearer <ADMIN_PASSWORD>` 呼叫 `GET /api/admin/stats`。
 
+登入頁和 `Authorization` 標頭共用同一個猜錯次數限制：同一個 IPv4 位址或 IPv6 /64 每 10 分鐘 5 次，所有來源合計 100 次。超過後連正確密碼也會拒絕（429），到時間自動恢復；已經登入的瀏覽器不受影響。
+
 ## 搜尋與 AI 收錄
 
 正式站只有不帶參數或片段的 `/guide` 在玩法與主持範例之間延遲載入一則手動 AdSense 廣告。版位在 `public/guide-ad.html`，由伺服器組入指南。保持 britad.com 自動廣告關閉。首頁、邀請、遊戲、後台不載入廣告。

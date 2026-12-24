@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {createInterface} from 'node:readline';
+import {DatabaseSync} from 'node:sqlite';
+import {createTelemetry, visitorNetwork} from '../telemetry.mjs';
 
 async function startServer(t, extraEnv = {}) {
   const server = spawn(process.execPath, ['server.mjs'], {
@@ -118,6 +120,16 @@ test('admin auth, rate limit, bot filtering, privacy, and full party funnel tele
   });
   assert.equal(throttled.status, 429);
 
+  // The password header shares that limit: no more tries there, and tries there count too
+  const withHeader = (password, ip, path = 'stats') => fetch(origin + '/api/admin/' + path, {
+    headers: {Authorization: 'Bearer ' + password, 'X-Real-IP': ip}
+  });
+  assert.equal((await withHeader(secret, '198.51.100.99')).status, 429);
+  assert.deepEqual(await (await withHeader(secret, '198.51.100.99', 'session')).json(), {authenticated: false});
+  for (let i = 0; i < 5; i++) assert.equal((await withHeader('wrong-' + i, '2001:db8:1:2::' + (i + 1))).status, 401);
+  assert.equal((await withHeader(secret, '2001:db8:1:2:ffff::9')).status, 429);
+  assert.equal((await withHeader(secret, '2001:db8:1:3::1')).status, 200);
+
   // Legitimate admin login from another IP
   const loginOk = await fetch(origin + '/api/admin/login', {
     method: 'POST',
@@ -229,6 +241,46 @@ test('admin auth, rate limit, bot filtering, privacy, and full party funnel tele
   assert.equal(logoutRes.status, 200);
   const afterLogout = await fetch(origin + '/api/admin/stats', {headers: {Cookie: cookie}});
   assert.equal(afterLogout.status, 401);
+});
+
+test('password guesses: one limit per visitor, one for everyone, and signed-in admins stay in', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE rooms (code TEXT PRIMARY KEY, state TEXT NOT NULL, touched INTEGER NOT NULL)');
+  const telemetry = createTelemetry({db, adminPassword: 'right'});
+  const from = (ip, headers = {}) => ({headers: {'cf-connecting-ip': ip, ...headers}, socket: {remoteAddress: '172.18.0.2'}});
+  const guess = (ip, password, now) => telemetry.authorize(from(ip, {authorization: 'Bearer ' + password}), now).status;
+  const minute = 60000;
+  let now = 1000 * minute;
+
+  const signedIn = {cookie: telemetry.login(from('203.0.113.1'), 'right', now).cookie.split(';')[0]};
+  assert.equal(telemetry.authorize(from('203.0.113.1'), now).status, 401, 'no password offered is not a guess');
+  for (let i = 0; i < 5; i++) assert.equal(guess('203.0.113.2', 'wrong', now), 401);
+  assert.equal(guess('203.0.113.2', 'right', now), 429);
+  assert.equal(telemetry.login(from('203.0.113.2'), 'right', now).status, 429);
+  assert.equal(telemetry.authorize(from('203.0.113.2', {...signedIn, authorization: 'Bearer wrong'}), now).ok, true);
+  assert.equal(guess('203.0.113.2', 'right', now + 9 * minute), 429);
+  assert.equal(guess('203.0.113.2', 'right', now + 10 * minute), undefined);
+
+  // The right password clears earlier typing mistakes
+  now += 20 * minute;
+  for (let round = 0; round < 3; round++) {
+    for (let i = 0; i < 4; i++) assert.equal(guess('203.0.113.3', 'wrong', now), 401);
+    assert.equal(guess('203.0.113.3', 'right', now), undefined);
+  }
+
+  // Changing address for every guess runs into the shared limit
+  now += 20 * minute;
+  let checked = 0;
+  for (let i = 0; i < 300; i++) if (guess('2001:db8:' + i.toString(16) + '::1', 'wrong', now) === 401) checked++;
+  assert.equal(checked, 100);
+  assert.equal(telemetry.login(from('203.0.113.1'), 'right', now).status, 429);
+  assert.equal(telemetry.authorize(from('203.0.113.1', signedIn), now).ok, true);
+  assert.equal(telemetry.login(from('203.0.113.1'), 'right', now + 10 * minute).ok, true);
+
+  assert.equal(visitorNetwork('::ffff:203.0.113.9'), '203.0.113.9');
+  assert.equal(visitorNetwork('2001:DB8:1:2:3:4:5:6'), '2001:db8:1:2');
+  assert.equal(visitorNetwork('2001:db8::6'), '2001:db8:0:0');
+  db.close();
 });
 
 test('public pages are indexable with structured data while room invites stay out of search', async t => {
