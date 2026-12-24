@@ -53,7 +53,7 @@ ${g.rules.map(rule => `          <li>${escHtml(rule)}</li>`).join('\n')}
         </ol>
       </section>`).join('\n\n');
 // Indexable pages and the day their copy last changed. Update the date when the text changes.
-const pages = {'/': ['index.html','2026-12-23'], '/guide': ['guide.html','2026-12-23'], '/themes': ['themes.html','2026-12-22']};
+const pages = {'/': ['index.html','2026-12-24'], '/guide': ['guide.html','2026-12-23'], '/themes': ['themes.html','2026-12-22']};
 const textFiles = new Map(Object.entries({
   '/robots.txt': ['text/plain; charset=utf-8', `User-agent: *
 Allow: /
