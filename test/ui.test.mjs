@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {createRoom, join, start, answer, advance, nextRound, resetRoom, setWish, snapshot} from '../game.mjs';
 
 test('UI refreshes prize after missing a full game and preserves in-progress answers when changing wish', async t => {
@@ -250,4 +251,46 @@ test('UI refreshes prize after missing a full game and preserves in-progress ans
   assert.equal(keys[1], keys[0]);
   assert.equal(storage.get('gift-ROOM29'), 'new-seat');
   assert.equal(storage.has('gift-join-ROOM29'), false);
+
+  // Rounds with one card per seat keep the button in view; from 9 people up the cards can be searched
+  assert.match(readFileSync(new URL('../public/style.css', import.meta.url), 'utf8'), /\.pick-list \.sticky-submit \{\s*position: sticky;/);
+  for (const [people, searchable] of [[8, false], [9, true]]) {
+    currentRoom = createRoom({game: 'sleigh', name: '主持', hint: '紅盒'});
+    for (let i = 1; i < people; i++) join(currentRoom, {name: i === 5 ? 'Momo "5"' : '玩家' + i, hint: '禮物' + i});
+    start(currentRoom, 0, Date.now());
+    for (const [form, mission] of [['huntForm'], ['passForm', 'pass']]) {
+      while (currentRoom.mission === 'quiz' || (currentRoom.mission === 'pass') !== (mission === 'pass')) {
+        advance(currentRoom, currentRoom.deadline);
+        nextRound(currentRoom, 0, currentRoom.round, Date.now());
+      }
+      // A small stand-in for the form: the cards as rendered, and the search box
+      const search = {value: '', blurred: 0, blur() { this.blurred++; }}, empty = {hidden: true};
+      let cards = [];
+      getEl(form).querySelector = sel => sel === '.no-match' ? empty : searchable ? search : null;
+      getEl(form).querySelectorAll = () => cards;
+      getEl(form).scrollIntoView = () => {};
+      tick();
+      tick();
+      await new Promise(r => setTimeout(r, 20));
+      assert.match(roomHtml, new RegExp('<form id="' + form + '" class="pick-list">'));
+      assert.equal(roomHtml.includes('type="search"'), searchable);
+      if (!searchable) continue;
+      cards = [...roomHtml.matchAll(/data-find="([^"]*)"><input type="radio"/g)].map(([, find]) => {
+        const radio = {checked: true};
+        return {dataset: {find: find.replaceAll('&quot;', '"')}, hidden: false, radio, querySelector: () => radio};
+      });
+      assert.ok(cards.length >= people - 3);
+      const shown = word => { search.value = word; search.oninput(); return cards.filter(c => !c.hidden); };
+      assert.ok(shown(' momo "').every(c => c.dataset.find.includes('momo "5"')));
+      assert.ok(cards.some(c => c.hidden) && cards.every(c => c.radio.checked === !c.hidden), 'a card out of sight cannot stay chosen');
+      assert.equal(shown('沒有這個').length, 0);
+      assert.equal(empty.hidden, false);
+      assert.equal(shown('').length, cards.length);
+      assert.equal(empty.hidden, true);
+      let stopped = 0;
+      search.onkeydown({key: 'Enter', isComposing: true, preventDefault: () => stopped++});
+      search.onkeydown({key: 'Enter', preventDefault: () => stopped++});
+      assert.deepEqual([stopped, search.blurred], [1, 1], 'the done key closes the keyboard without sending');
+    }
+  }
 });

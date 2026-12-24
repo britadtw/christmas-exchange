@@ -341,37 +341,42 @@ function wishWidget(s) {
 }
 
 /* Interactive Controls per Task / Mission */
+// One card per seat makes a long page, so the button stays in view and big parties get a search box.
+function pickForm(s, id, cards, submit, searchLabel, placeholder) {
+  return '<form id="' + id + '" class="pick-list">' +
+    (s.players.length > 8 ? '<label>🔍 ' + searchLabel + '<input type="search" autocomplete="off" enterkeyhint="done" placeholder="' + placeholder + '"></label>' : '') +
+    '<div class="choice-grid">' + cards + '</div>' +
+    '<p class="no-match" hidden>找不到相符的卡片，換個關鍵字試試！</p>' +
+    '<button class="btn-lg btn-red full-btn sticky-submit">' + submit + '</button>' +
+  '</form>';
+}
+const findText = (...words) => ' data-find="' + html(words.join(' ').toLowerCase()) + '"';
+
 function huntChoices(s) {
   const cards = s.players.map((p, i) => {
     if (i === s.me) return '';
     const holder = s.held.indexOf(i);
     const holderPlayer = s.players[holder];
-    return '<label class="choice-card"><input type="radio" name="gift" value="' + p.giftNumber + '" required>' +
+    return '<label class="choice-card"' + findText(num(p.giftNumber), p.hint, p.name) + '><input type="radio" name="gift" value="' + p.giftNumber + '" required>' +
       '<span class="card-ribbon">🎁 ' + num(p.giftNumber) + ' 號禮物</span>' +
       '<strong>「' + html(p.hint) + '」</strong>' +
       '<small>目前在 ' + num(holderPlayer.giftNumber) + ' 席 · ' + html(holderPlayer.name) + (holder === s.me ? '（你手上！）' : '') + '</small>' +
     '</label>';
   }).join('');
-  return '<form id="huntForm" class="' + (s.players.length > 6 ? 'long-hunt' : '') + '">' +
-    (s.players.length > 8 ? '<label>🔍 搜尋禮物號碼或關鍵字<input id="giftSearch" type="search" placeholder="輸入號碼或提示關鍵字"></label>' : '') +
-    '<div class="choice-grid">' + cards + '</div>' +
-    '<p id="noGift" hidden>找不到相符的禮物，換個關鍵字試試！</p>' +
-    '<button class="btn-lg btn-red full-btn sticky-submit">🎁 確認鎖定搶這份禮物！</button>' +
-  '</form>';
+  return pickForm(s, 'huntForm', cards, '🎁 確認鎖定搶這份禮物！', '搜尋禮物號碼或關鍵字', '輸入號碼或提示關鍵字');
 }
 
 function passChoices(s) {
   const cards = s.players.map((p, i) => {
     if (i === s.me || s.held[i] === s.me || s.held[s.me] === i) return '';
     const incoming = s.players[s.held[i]];
-    return '<label class="choice-card"><input type="radio" name="seat" value="' + p.giftNumber + '" required>' +
+    return '<label class="choice-card"' + findText(num(p.giftNumber), p.name, num(incoming.giftNumber), incoming.hint) + '><input type="radio" name="seat" value="' + p.giftNumber + '" required>' +
       '<span class="card-ribbon">💌 寄給 ' + num(p.giftNumber) + ' 席</span>' +
       '<strong>' + html(p.avatar || '🦌') + ' ' + html(p.name) + '</strong>' +
       '<small>互換可拿到 🎁 ' + num(incoming.giftNumber) + ' 號 · ' + html(incoming.hint) + '</small>' +
     '</label>';
   }).join('');
-  return '<form id="passForm"><div class="choice-grid">' + cards + '</div>' +
-    '<button class="btn-lg btn-red full-btn sticky-submit">💌 派出秘密郵差交換！</button></form>';
+  return pickForm(s, 'passForm', cards, '💌 派出秘密郵差交換！', '搜尋暱稱、座位或禮物', '輸入暱稱、號碼或提示關鍵字');
 }
 
 function quizChoices(s) {
@@ -681,6 +686,28 @@ function roster(s) {
     }).join('') + '</ul>';
 }
 
+function bindSearch(form) {
+  const search = form.querySelector('input[type="search"]');
+  if (!search) return;
+  search.oninput = () => {
+    const wanted = search.value.trim().toLowerCase();
+    let matches = 0;
+    for (const card of form.querySelectorAll('.choice-card')) {
+      card.hidden = !card.dataset.find.includes(wanted);
+      if (card.hidden) card.querySelector('input').checked = false;
+      else matches++;
+    }
+    form.querySelector('.no-match').hidden = matches > 0;
+    form.scrollIntoView({block: 'start'}); // or the few cards left could sit behind the button
+  };
+  // The keyboard's done key only closes the keyboard; it must not send the choice
+  search.onkeydown = e => {
+    if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+    e.preventDefault();
+    search.blur();
+  };
+}
+
 function bindInteractiveForms(s) {
   const hunt = byId('huntForm');
   if (hunt) {
@@ -689,18 +716,7 @@ function bindInteractiveForms(s) {
       e.preventDefault();
       act('answer', {giftNumber: Number(hunt.elements.gift.value), round: s.round});
     };
-    const search = byId('giftSearch');
-    if (search) search.oninput = () => {
-      let matches = 0;
-      for (const card of hunt.querySelectorAll('.choice-card')) {
-        const radio = card.querySelector('input');
-        const player = s.players.find(p => p.giftNumber === Number(radio.value));
-        card.hidden = !(num(player.giftNumber) + ' ' + player.hint + ' ' + player.name).includes(search.value.trim());
-        if (card.hidden) radio.checked = false;
-        else matches++;
-      }
-      byId('noGift').hidden = matches > 0;
-    };
+    bindSearch(hunt);
   }
 
   const passForm = byId('passForm');
@@ -710,6 +726,7 @@ function bindInteractiveForms(s) {
       e.preventDefault();
       act('answer', {seatNumber: Number(passForm.elements.seat.value), round: s.round});
     };
+    bindSearch(passForm);
   }
 
   const choiceForm = byId('choiceForm');

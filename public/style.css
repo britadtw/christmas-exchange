@@ -988,7 +988,8 @@ legend { font-weight: 900; padding: 0 6px; }
 .sticky-submit {
   margin-top: 6px;
 }
-.long-hunt .sticky-submit {
+.pick-list { scroll-margin-top: 12px; }
+.pick-list .sticky-submit {
   position: sticky;
   bottom: 10px;
   z-index: 10;
