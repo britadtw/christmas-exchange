@@ -244,12 +244,13 @@ const server = http.createServer(async (req,res) => {
     if (advanced || upgraded) save.run(JSON.stringify(room),now,code);
     if (advanced) telemetry.onRoundSettled(code, room, 'timeout', now);
     if (post && (action === 'join' || action === 'recover')) {
+      const seats = room.players.length;
       const token = action === 'join' ? join(room,data) : recover(room,data.recoveryCode);
       save.run(JSON.stringify(room),now,code);
-      if (action === 'join') {
+      if (room.players.length > seats) {
         telemetry.onRoomJoined(code, room, now);
       } else {
-        telemetry.onRoomRecovered(code, room, now);
+        if (action === 'recover') telemetry.onRoomRecovered(code, room, now);
         const rIdx = room.players.findIndex(p => p.token === token);
         if (rIdx >= 0) telemetry.touchPlayer(code, room, rIdx, now);
       }

@@ -229,6 +229,17 @@ function displayError(e) {
   showToast(e.message || '連線中斷，請重試');
 }
 
+// Kept until the seat is ours, even across a reload, so trying again never takes a second seat.
+function joinKey() {
+  const name = 'gift-join-' + roomCode;
+  let key = localStorage.getItem(name);
+  if (!key) {
+    key = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+    localStorage.setItem(name, key);
+  }
+  return key;
+}
+
 byId('entry').onsubmit = async event => {
   event.preventDefault();
   if (busy) return;
@@ -243,10 +254,11 @@ byId('entry').onsubmit = async event => {
       show('room');
     } else {
       const path = mode === 'create' ? '/api/rooms' : '/api/rooms/' + roomCode + '/' + mode;
-      const data = await api(path, {...form, game});
+      const data = mode === 'join' ? await send('join', {...form, joinKey: joinKey()}) : await api(path, {...form, game});
       roomCode = data.code;
       token = data.token;
       localStorage.setItem('gift-' + roomCode, token);
+      localStorage.removeItem('gift-join-' + roomCode);
       history.replaceState(null, '', '/?room=' + roomCode);
       sfx('lock');
       show('room');
@@ -629,7 +641,7 @@ function finalPrizeCard(s) {
   const otherGames = Object.keys(games).filter(id => id !== s.game);
   const replay = s.me === 0
     ? '<div class="replay-box">' +
-        '<div><strong>🎉 還想再玩一場嗎？</strong><br><small>不用重掃 QR Code，全體原座位直接開新局！</small></div>' +
+        '<div><strong>🎉 還想再玩一場嗎？</strong><br><small>不用重掃 QR Code，全體原座位直接開新局。大家都領到禮物再按，這一局的結果會清掉。</small></div>' +
         '<div class="replay-actions">' +
           '<button type="button" class="btn-red" data-reset="' + s.game + '">🔄 再玩一局「' + html(games[s.game].title) + '」</button>' +
           otherGames.map(id => '<button type="button" class="secondary" data-reset="' + id + '">' + games[id].icon + ' 換玩「' + html(games[id].title) + '」</button>').join('') +
@@ -939,7 +951,7 @@ async function act(action, data) {
   if (outdated) await refresh();
 }
 
-// The server keeps the first answer of a round, so sending the same one again is safe.
+// The server keeps the first answer of a round and gives the same seat to the same joinKey, so sending these again is safe.
 async function send(action, data) {
   for (let attempt = 1; ; attempt++) {
     try {
@@ -947,8 +959,8 @@ async function send(action, data) {
     } catch (e) {
       // Already done: an earlier try got through, or someone else turned the page first
       if (e.status === 409 && (action === 'next' || attempt > 1)) e.outdated = true;
-      if (e.status || action !== 'answer' || attempt === 3) throw e;
-      showToast('連線不穩，正在重新送出…');
+      if (e.status || !['answer', 'join'].includes(action) || attempt === 3) throw e;
+      showToast(action === 'join' ? '連線不穩，正在重新加入…' : '連線不穩，正在重新送出…');
     }
   }
 }
@@ -984,7 +996,12 @@ byId('room').onclick = e => {
   if (wishBtn) return act('wish', {giftNumber: Number(wishBtn.dataset.wish)});
 
   const resetBtn = e.target.closest('[data-reset]');
-  if (resetBtn) return act('reset', {game: resetBtn.dataset.reset});
+  if (resetBtn) {
+    const next = resetBtn.dataset.reset;
+    const message = '開新的一局「' + games[next].title + '」？所有人手機上的結果會馬上清掉，請先確認大家都領到禮物了。';
+    if (window.confirm(message)) act('reset', {game: next});
+    return;
+  }
 
   const pass = e.target.closest('[data-pass]');
   if (pass) return act('pass', {giftNumber: Number(pass.dataset.pass)});

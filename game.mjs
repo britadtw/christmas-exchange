@@ -51,6 +51,7 @@ export function recover(room, code) {
   const player = room.players.find(p => p.recoveryCode === normalized || (p.pass?.code === normalized && p.pass.expires>Date.now()));
   demand(player, '復原碼與房間不符', 403);
   delete player.pass;
+  delete player.joinKey; // the seat has moved; the old device must not be able to claim it back
   player.token = randomUUID();
   return player.token;
 }
@@ -62,14 +63,25 @@ export function removePlayer(room, actor, giftNumber) {
   demand(actor === 0 || actor === target, '只有主持人可以移除其他玩家', 403);
   room.players.splice(target, 1);
 }
+// A phone picks a random joinKey and repeats it until it hears back. If the seat was given out but the
+// reply got lost, the same key returns that seat instead of leaving it empty with the name taken.
 export function join(room, form) {
+  const joinKey = typeof form.joinKey === 'string' && /^[a-f0-9]{32}$/.test(form.joinKey) ? form.joinKey : undefined;
+  const seated = joinKey && room.players.find(p => p.joinKey === joinKey);
+  if (seated && room.phase !== 'lobby') return seated.token;
   demand(room.phase === 'lobby', '這一場已經開始', 409);
-  demand(room.players.length < (room.settings?.capacity ?? 25), '房間已滿', 409);
+  demand(seated || room.players.length < (room.settings?.capacity ?? 25), '房間已滿', 409);
   const name = field(form.name, 16);
-  demand(!room.players.some(p => p.name === name), '暱稱已有人使用，換一個試試', 409);
+  demand(!room.players.some(p => p !== seated && p.name === name), '暱稱已有人使用，換一個試試', 409);
+  if (seated) {
+    seated.name = name;
+    seated.hint = field(form.hint, 60);
+    if (avatars.includes(form.avatar)) seated.avatar = form.avatar;
+    return seated.token;
+  }
   const giftNumber = room.nextGiftNumber++;
   const avatar = avatars.includes(form.avatar) ? form.avatar : avatars[(giftNumber - 1) % avatars.length];
-  const player = {name, hint: field(form.hint, 60), avatar, giftNumber, recoveryCode: recoveryCode(), token: randomUUID()};
+  const player = {name, hint: field(form.hint, 60), avatar, giftNumber, recoveryCode: recoveryCode(), token: randomUUID(), joinKey};
   room.players.push(player);
   return player.token;
 }

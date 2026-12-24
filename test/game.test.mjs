@@ -49,6 +49,38 @@ test('capacity, host, private state and stale votes',()=>{
   assert.throws(()=>join(makeRoom('star',25),{name:'26',hint:'小'}));
 });
 
+test('joining again with the same key returns the same seat, also when the room is full or has started', async () => {
+  const {recover, removePlayer} = await import('../game.mjs');
+  const joinKey='a1'.repeat(16), form={name:'阿凱',hint:'藍盒',joinKey};
+  const r=makeRoom('code',3);
+  r.settings.capacity=4;
+  const token=join(r,form);
+  assert.equal(join(r,form),token);
+  assert.equal(join(r,{...form,name:'阿凱凱',hint:'綠盒'}),token);
+  assert.deepEqual(r.players.map(p=>p.giftNumber),[1,2,3,4]);
+  assert.deepEqual([r.players[3].name,r.players[3].hint],['阿凱凱','綠盒']);
+  assert.throws(()=>join(r,{...form,name:'客人1'}),{status:409});
+  assert.throws(()=>join(r,{name:'阿凱凱',hint:'別人',joinKey:'b2'.repeat(16)}),{status:409});
+  assert.ok(!JSON.stringify(r.players.map((_,i)=>snapshot(r,i))).includes(joinKey));
+
+  start(r,0,0);
+  assert.equal(join(r,form),token);
+  assert.throws(()=>join(r,{name:'晚了',hint:'小',joinKey:'c3'.repeat(16)}),{status:409});
+  // Once the seat has moved to another phone, the old key no longer opens it
+  const moved=recover(r,r.players[3].recoveryCode);
+  assert.throws(()=>join(r,form),{status:409});
+  assert.equal(r.players[3].token,moved);
+
+  // Pages opened before this change send no key; a malformed one is ignored
+  const old=makeRoom('code',2);
+  for(const bad of [undefined,'','x',joinKey.toUpperCase(),1,{},[joinKey]]) {
+    join(old,{name:'同名',hint:'盒',joinKey:bad});
+    assert.throws(()=>join(old,{name:'同名',hint:'盒',joinKey:bad}),{status:409});
+    removePlayer(old,0,old.players.at(-1).giftNumber);
+  }
+  assert.equal(old.players.length,2);
+});
+
 test('removal preserves gift labels and reconnect preserves the original seat', async () => {
   const {removePlayer, recover, upgradeRoom} = await import('../game.mjs');
   const r = makeRoom('star',5);

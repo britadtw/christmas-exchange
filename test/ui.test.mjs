@@ -210,4 +210,44 @@ test('UI refreshes prize after missing a full game and preserves in-progress ans
   tick();
   await new Promise(r => setTimeout(r, 20));
   assert.match(roomHtml, /data-next/);
+
+  // Replaying clears everyone's result, so the host is asked first
+  const press = game => getEl('room').onclick({target: {closest: sel => sel === '[data-reset]' ? {dataset: {reset: game}} : null}});
+  const sent = [], asked = [];
+  globalThis.fetch = async (url, opts) => {
+    sent.push([url, opts.body]);
+    return {ok: true, status: 200, json: async () => snapshot(currentRoom, viewerIndex)};
+  };
+  window.confirm = message => { asked.push(message); return false; };
+  press('star');
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(sent.length, 0, 'nothing is sent until the host agrees');
+  assert.match(asked[0], /星星躲哪裡.*結果會馬上清掉/);
+  window.confirm = () => true;
+  press('star');
+  await new Promise(r => setTimeout(r, 20));
+  assert.deepEqual(sent, [['/api/rooms/ROOM29/reset', '{"game":"star"}']]);
+
+  // A join whose reply is lost is sent again with the same key, and the key is dropped once seated
+  globalThis.fetch = async () => ({ok: false, status: 401, json: async () => ({error: '請先加入房間'})});
+  tick();
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(storage.has('gift-ROOM29'), false);
+  const keys = [];
+  const realFormData = globalThis.FormData;
+  t.after(() => { globalThis.FormData = realFormData; });
+  globalThis.FormData = class { *[Symbol.iterator]() { yield ['name', '阿凱']; yield ['hint', '藍盒']; } };
+  globalThis.fetch = async (url, opts) => {
+    if (opts.method === 'GET') return {ok: true, status: 200, json: async () => snapshot(currentRoom, viewerIndex)};
+    assert.equal(url, '/api/rooms/ROOM29/join');
+    keys.push(JSON.parse(opts.body).joinKey);
+    if (keys.length === 1) throw new TypeError('Failed to fetch');
+    return {ok: true, status: 200, json: async () => ({code: 'ROOM29', token: 'new-seat'})};
+  };
+  await getEl('entry').onsubmit({preventDefault() {}, target: getEl('entry')});
+  assert.equal(keys.length, 2);
+  assert.match(keys[0], /^[a-f0-9]{32}$/);
+  assert.equal(keys[1], keys[0]);
+  assert.equal(storage.get('gift-ROOM29'), 'new-seat');
+  assert.equal(storage.has('gift-join-ROOM29'), false);
 });
