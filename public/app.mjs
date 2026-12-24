@@ -861,6 +861,17 @@ function updateLiveProgress(s) {
   }
 }
 
+// Reloading the results page must not count the same game twice.
+function countedFinish(done) {
+  const name = 'gift-finish-' + roomCode;
+  try {
+    const before = sessionStorage.getItem(name);
+    if (done) sessionStorage.setItem(name, '1');
+    else if (before) sessionStorage.removeItem(name);
+    return !!before;
+  } catch { return false; }
+}
+
 function draw(s) {
   state = s;
   clockOffset = s.serverTime - Date.now();
@@ -874,10 +885,11 @@ function draw(s) {
     else if (s.phase === 'reveal') sfx('reveal');
     else if (s.phase === 'done') { sfx('win'); launchConfetti(); }
   }
-  if (s.phase === 'done' && prevStageKey !== stageKey) document.dispatchEvent?.(new Event('brad:finish'));
+  if (s.phase !== 'done') countedFinish(false);
+  else if (prevStageKey !== stageKey && !countedFinish(true)) document.dispatchEvent?.(new Event('brad:finish'));
   prevStageKey = stageKey;
 
-  const {serverTime, count, submittedPlayers, wish, ...view} = s;
+  const {serverTime, count, submittedPlayers, wish, seen, ...view} = s;
   const key = JSON.stringify({...view, lanOrigin: s.phase === 'lobby' ? s.lanOrigin : undefined});
 
   if (stamp !== key) {
@@ -960,7 +972,9 @@ async function refresh() {
   busy = true;
   const controller = poll = new AbortController();
   try {
-    const latest = await api('/api/rooms/' + roomCode, null, {timeout: pollTimeout, controller});
+    const had = state;
+    let latest = await api('/api/rooms/' + roomCode + '?seen=' + (had?.seen || ''), null, {timeout: pollTimeout, controller});
+    if (latest.same) latest = {...had, serverTime: latest.serverTime}; // nothing new since the last answer
     if (pollOffline) showToast('');
     pollOffline = false;
     draw(latest);

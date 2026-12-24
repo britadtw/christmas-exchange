@@ -6,7 +6,7 @@ import {readFileSync, mkdirSync} from 'node:fs';
 import {dirname} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {renderBoutiqueQrSvg} from './qr.mjs';
-import {createTelemetry} from './telemetry.mjs';
+import {clientIp, createTelemetry, visitorNetwork} from './telemetry.mjs';
 import {games} from './public/games.mjs';
 import {answer, advance, createRoom, demand, door, hostAway, HOST_AWAY_MS, join, issuePass, nextRound, recover, removePlayer, resetRoom, setWish, snapshot, start, upgradeRoom} from './game.mjs';
 
@@ -36,6 +36,16 @@ function expireRooms(now) {
 expireRooms(Date.now());
 setInterval(() => expireRooms(Date.now()), 3600000).unref();
 const awayMs = Number(process.env.HOST_AWAY_MS) || HOST_AWAY_MS;
+// How many rooms one network may open in an hour: far above any party, low enough to stop a script.
+const roomsPerHour = 30, opened = new Map();
+let openedResetAt = 0;
+function mayOpenRoom(req, now) {
+  if (now >= openedResetAt) { opened.clear(); openedResetAt = now + 3600000; }
+  const visitor = visitorNetwork(clientIp(req)), count = (opened.get(visitor) || 0) + 1;
+  if (count > roomsPerHour) return false;
+  opened.set(visitor, count);
+  return true;
+}
 const startedAt = Date.now(); // who is online is only kept in memory: after a restart, count from here
 const publicOrigin = (process.env.PUBLIC_ORIGIN || 'https://christmas-exchange.britad.com').trim().replace(/\/+$/,'');
 const escHtml = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -112,6 +122,17 @@ if (/^G-[A-Z0-9]+$/i.test(gaId)) {
   }
 }
 
+// Only the scripts written in these pages may run, plus Google Analytics when it is switched on.
+// Not used on the guide with the ad: the ad brings scripts from many addresses of its own.
+const google = gaId ? ' https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com' : '';
+function policyFor(body) {
+  const inline = [...body.toString('utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)]
+    .map(([, code]) => ` 'sha256-${createHash('sha256').update(code).digest('base64')}'`).join('');
+  return `default-src 'none'; script-src 'self'${inline}${google}; style-src 'self' 'unsafe-inline'; img-src 'self' data:${google}; ` +
+    `connect-src 'self' https://useful.britad.com${google}; base-uri 'none'; form-action 'self'; frame-ancestors 'self'`;
+}
+for (const list of [assets, adminAssets]) for (const asset of list.values()) if (asset.type.startsWith('text/html')) asset.policy = policyFor(asset.body);
+
 for (const asset of assets.values()) asset.etag = '"' + createHash('sha1').update(asset.body).digest('hex').slice(0,16) + '"';
 const notFound = `<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>找不到這個頁面｜禮物俱樂部</title><link rel="stylesheet" href="/style.css?v=${styleVersion}"><main><section class="info"><h1>找不到這個頁面</h1><p>連結可能打錯了。</p><p><a class="lead-link" href="/">回首頁開房間 →</a></p></section></main></html>`;
 
@@ -153,7 +174,7 @@ const server = http.createServer(async (req,res) => {
     if (url.pathname === '/admin' || url.pathname === '/admin/' || adminAssets.has(url.pathname.slice(1)) || url.pathname.startsWith('/api/admin/')) {
       routeKind = 'admin';
       demand(telemetry.isConfigured(), '找不到頁面', 404);
-      const adminHeaders = {'X-Robots-Tag':'noindex, nofollow'};
+      const adminHeaders = {'X-Robots-Tag':'noindex, nofollow', 'Content-Security-Policy': adminAssets.get('admin.html').policy};
       if ((url.pathname === '/admin' || url.pathname === '/admin/') && req.method === 'GET') {
         const htmlAsset = adminAssets.get('admin.html');
         return send(200, htmlAsset.type, htmlAsset.body, adminHeaders);
@@ -204,8 +225,11 @@ const server = http.createServer(async (req,res) => {
         }
       }
       // Room invites share the home document; keep them out of search results.
-      const body = url.pathname === '/guide' && !url.search ? publicGuide : asset.body;
-      return send(200,asset.type,body, url.searchParams.has('room') ? {'X-Robots-Tag':'noindex'} : {});
+      const withAd = url.pathname === '/guide' && !url.search;
+      const headers = {'Referrer-Policy':'strict-origin-when-cross-origin'};
+      if (!withAd) headers['Content-Security-Policy'] = asset.policy;
+      if (url.searchParams.has('room')) headers['X-Robots-Tag'] = 'noindex';
+      return send(200, asset.type, withAd ? publicGuide : asset.body, headers);
     }
     if (url.pathname === '/api/health' && req.method === 'GET') {
       routeKind = 'health';
@@ -225,8 +249,9 @@ const server = http.createServer(async (req,res) => {
     const now = Date.now();
     if (url.pathname === '/api/rooms' && post) {
       routeKind = 'action';
-      expireRooms(now);
       const room = createRoom(data);
+      demand(mayOpenRoom(req, now), '這個網路一小時內開了太多房間，請晚點再試', 429);
+      expireRooms(now);
       let code;
       do {code = Array.from({length:6},()=>alphabet[randomInt(alphabet.length)]).join('');} while (!/[A-Z]/.test(code) || !/[2-9]/.test(code) || read.get(code));
       insert.run(code,JSON.stringify(room),now);
@@ -310,6 +335,13 @@ const server = http.createServer(async (req,res) => {
     if (['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)) {
       const ip = Object.values(networkInterfaces()).flat().find(v => v.family === 'IPv4' && !v.internal);
       if (ip) state.lanOrigin = 'http://'+ip.address+':'+server.address().port;
+    }
+    // Phones ask every second. One that already has this exact state gets a few bytes back.
+    if (!post && url.searchParams.has('seen')) {
+      const {serverTime, ...view} = state;
+      const seen = createHash('sha1').update(JSON.stringify(view)).digest('hex').slice(0,16);
+      if (url.searchParams.get('seen') === seen) return json({same: true, serverTime});
+      state.seen = seen;
     }
     json(state);
   } catch (e) {

@@ -388,7 +388,22 @@ export function createTelemetry({db, dbPath = ':memory:', adminPassword = ''}) {
     }
   }
 
-  function recordPageView(req, url, now = Date.now()) {
+  // One write to disk instead of one for every counter.
+  function together(work) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      work();
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+
+  const recordPageView = (req, url, now = Date.now()) => together(() => countPageView(req, url, now));
+  const recordQrLoad = (req, now = Date.now()) => together(() => countQrLoad(req, now));
+
+  function countPageView(req, url, now) {
     const day = taipeiDay(now);
     const hour = hourBucket(now);
     const info = classifyVisit(req, url);
@@ -412,7 +427,7 @@ export function createTelemetry({db, dbPath = ':memory:', adminPassword = ''}) {
     stmts.upsertDim.run(day, 'entry', info.entry);
   }
 
-  function recordQrLoad(req, now = Date.now()) {
+  function countQrLoad(req, now) {
     const ua = String(req.headers['user-agent'] || '');
     if (BOT_RE.test(ua)) return;
     const day = taipeiDay(now);
